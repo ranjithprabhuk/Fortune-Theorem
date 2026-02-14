@@ -5,6 +5,11 @@ import { swagger } from '@elysiajs/swagger'
 import { healthRoutes } from './routes/health'
 import { settingsRoutes } from './routes/settings'
 import { marketDataRoutes } from './routes/market-data'
+import { strategyRoutes } from './routes/strategies'
+import { tradeRoutes, orderRoutes, positionRoutes, portfolioRoutes } from './routes/trades'
+import { backtestRoutes } from './routes/backtests'
+import { watchlistRoutes } from './routes/watchlists'
+import { aiRoutes } from './routes/ai'
 import { createWebSocketRoutes } from './ws/server'
 import { log } from './utils/logger'
 
@@ -23,6 +28,14 @@ const app = new Elysia()
         { name: 'Health', description: 'Server health checks' },
         { name: 'Settings', description: 'Application settings management' },
         { name: 'Market Data', description: 'Instruments, candles, and historical data' },
+        { name: 'Strategies', description: 'Strategy CRUD and version management' },
+        { name: 'Trades', description: 'Trade history and P&L analytics' },
+        { name: 'Orders', description: 'Order management' },
+        { name: 'Positions', description: 'Open position tracking' },
+        { name: 'Portfolio', description: 'Portfolio overview and equity curves' },
+        { name: 'Backtests', description: 'Backtesting engine and results' },
+        { name: 'Watchlists', description: 'Watchlist management' },
+        { name: 'AI', description: 'AI trading assistant conversations' },
       ],
     },
   }))
@@ -40,6 +53,14 @@ const app = new Elysia()
   .use(healthRoutes)
   .use(settingsRoutes)
   .use(marketDataRoutes)
+  .use(strategyRoutes)
+  .use(tradeRoutes)
+  .use(orderRoutes)
+  .use(positionRoutes)
+  .use(portfolioRoutes)
+  .use(backtestRoutes)
+  .use(watchlistRoutes)
+  .use(aiRoutes)
   .use(createWebSocketRoutes())
   .listen(port)
 

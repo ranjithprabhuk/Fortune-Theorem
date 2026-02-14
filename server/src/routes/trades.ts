@@ -1,0 +1,274 @@
+import { Elysia, t } from 'elysia'
+import { db } from '../db/client'
+import { trades, orders, positions, portfolioSnapshots } from '../db/schema'
+import { eq, desc, and, gte, lte, sql } from 'drizzle-orm'
+
+export const tradeRoutes = new Elysia({ prefix: '/api/trades' })
+
+  // List trades with filters
+  .get('/', async ({ query }) => {
+    const conditions = []
+    if (query.mode) conditions.push(eq(trades.mode, query.mode as any))
+    if (query.strategyId) conditions.push(eq(trades.strategyId, Number(query.strategyId)))
+    if (query.status) conditions.push(eq(trades.status, query.status))
+    if (query.from) conditions.push(gte(trades.entryTime, new Date(query.from)))
+    if (query.to) conditions.push(lte(trades.entryTime, new Date(query.to)))
+
+    const limit = Math.min(Number(query.limit ?? 100), 500)
+    const offset = Number(query.offset ?? 0)
+
+    const rows = await db
+      .select()
+      .from(trades)
+      .where(conditions.length > 0 ? and(...conditions) : undefined)
+      .orderBy(desc(trades.entryTime))
+      .limit(limit)
+      .offset(offset)
+
+    const [countResult] = await db
+      .select({ count: sql<number>`count(*)` })
+      .from(trades)
+      .where(conditions.length > 0 ? and(...conditions) : undefined)
+
+    return { success: true, data: rows, total: Number(countResult.count) }
+  }, {
+    query: t.Object({
+      mode: t.Optional(t.String()),
+      strategyId: t.Optional(t.String()),
+      status: t.Optional(t.String()),
+      from: t.Optional(t.String()),
+      to: t.Optional(t.String()),
+      limit: t.Optional(t.String()),
+      offset: t.Optional(t.String()),
+    }),
+  })
+
+  // Get single trade
+  .get('/:id', async ({ params }) => {
+    const [row] = await db.select().from(trades).where(eq(trades.id, Number(params.id)))
+    if (!row) return { success: false, error: { code: 'NOT_FOUND', message: 'Trade not found' } }
+    return { success: true, data: row }
+  })
+
+  // Update trade (add notes, tags)
+  .put('/:id', async ({ params, body }) => {
+    const id = Number(params.id)
+    const updates: Record<string, unknown> = { updatedAt: new Date() }
+    if (body.notes !== undefined) updates.notes = body.notes
+    if (body.exitReason !== undefined) updates.exitReason = body.exitReason
+
+    const [row] = await db.update(trades).set(updates).where(eq(trades.id, id)).returning()
+    if (!row) return { success: false, error: { code: 'NOT_FOUND', message: 'Trade not found' } }
+    return { success: true, data: row }
+  }, {
+    body: t.Object({
+      notes: t.Optional(t.Nullable(t.String())),
+      exitReason: t.Optional(t.Nullable(t.String())),
+    }),
+  })
+
+  // Trade summary / P&L analytics
+  .get('/summary', async ({ query }) => {
+    const conditions = []
+    if (query.mode) conditions.push(eq(trades.mode, query.mode as any))
+    if (query.strategyId) conditions.push(eq(trades.strategyId, Number(query.strategyId)))
+    if (query.from) conditions.push(gte(trades.entryTime, new Date(query.from)))
+    if (query.to) conditions.push(lte(trades.entryTime, new Date(query.to)))
+
+    const where = conditions.length > 0 ? and(...conditions) : undefined
+
+    const [stats] = await db.select({
+      totalTrades: sql<number>`count(*)`,
+      winningTrades: sql<number>`count(*) filter (where ${trades.pnl}::numeric > 0)`,
+      losingTrades: sql<number>`count(*) filter (where ${trades.pnl}::numeric < 0)`,
+      totalPnl: sql<number>`coalesce(sum(${trades.pnl}::numeric), 0)`,
+      totalFees: sql<number>`coalesce(sum(${trades.fees}::numeric), 0)`,
+      avgWin: sql<number>`coalesce(avg(${trades.pnl}::numeric) filter (where ${trades.pnl}::numeric > 0), 0)`,
+      avgLoss: sql<number>`coalesce(avg(${trades.pnl}::numeric) filter (where ${trades.pnl}::numeric < 0), 0)`,
+      maxWin: sql<number>`coalesce(max(${trades.pnl}::numeric), 0)`,
+      maxLoss: sql<number>`coalesce(min(${trades.pnl}::numeric), 0)`,
+    }).from(trades).where(where)
+
+    const totalTrades = Number(stats.totalTrades)
+    const winningTrades = Number(stats.winningTrades)
+    const winRate = totalTrades > 0 ? (winningTrades / totalTrades) * 100 : 0
+    const avgWin = Number(stats.avgWin)
+    const avgLoss = Math.abs(Number(stats.avgLoss))
+    const profitFactor = avgLoss > 0 ? (avgWin * winningTrades) / (avgLoss * Number(stats.losingTrades)) : 0
+
+    return {
+      success: true,
+      data: {
+        totalTrades,
+        winningTrades,
+        losingTrades: Number(stats.losingTrades),
+        winRate: Math.round(winRate * 100) / 100,
+        totalPnl: Number(stats.totalPnl),
+        totalFees: Number(stats.totalFees),
+        netPnl: Number(stats.totalPnl) - Number(stats.totalFees),
+        avgWin,
+        avgLoss: Number(stats.avgLoss),
+        maxWin: Number(stats.maxWin),
+        maxLoss: Number(stats.maxLoss),
+        profitFactor: Math.round(profitFactor * 100) / 100,
+      },
+    }
+  }, {
+    query: t.Object({
+      mode: t.Optional(t.String()),
+      strategyId: t.Optional(t.String()),
+      from: t.Optional(t.String()),
+      to: t.Optional(t.String()),
+    }),
+  })
+
+
+export const orderRoutes = new Elysia({ prefix: '/api/orders' })
+
+  // List orders
+  .get('/', async ({ query }) => {
+    const conditions = []
+    if (query.mode) conditions.push(eq(orders.mode, query.mode as any))
+    if (query.strategyId) conditions.push(eq(orders.strategyId, Number(query.strategyId)))
+    if (query.status) conditions.push(eq(orders.status, query.status as any))
+
+    const limit = Math.min(Number(query.limit ?? 100), 500)
+    const offset = Number(query.offset ?? 0)
+
+    const rows = await db
+      .select()
+      .from(orders)
+      .where(conditions.length > 0 ? and(...conditions) : undefined)
+      .orderBy(desc(orders.placedAt))
+      .limit(limit)
+      .offset(offset)
+
+    return { success: true, data: rows }
+  }, {
+    query: t.Object({
+      mode: t.Optional(t.String()),
+      strategyId: t.Optional(t.String()),
+      status: t.Optional(t.String()),
+      limit: t.Optional(t.String()),
+      offset: t.Optional(t.String()),
+    }),
+  })
+
+  // Get single order
+  .get('/:id', async ({ params }) => {
+    const [row] = await db.select().from(orders).where(eq(orders.id, Number(params.id)))
+    if (!row) return { success: false, error: { code: 'NOT_FOUND', message: 'Order not found' } }
+    return { success: true, data: row }
+  })
+
+  // Cancel order
+  .post('/:id/cancel', async ({ params }) => {
+    const id = Number(params.id)
+    const [existing] = await db.select().from(orders).where(eq(orders.id, id))
+    if (!existing) return { success: false, error: { code: 'NOT_FOUND', message: 'Order not found' } }
+    if (existing.status !== 'PENDING' && existing.status !== 'OPEN' && existing.status !== 'TRIGGER_PENDING') {
+      return { success: false, error: { code: 'INVALID_STATE', message: `Cannot cancel order in ${existing.status} status` } }
+    }
+
+    const [row] = await db.update(orders).set({
+      status: 'CANCELLED',
+      cancelledAt: new Date(),
+      updatedAt: new Date(),
+    }).where(eq(orders.id, id)).returning()
+
+    return { success: true, data: row }
+  })
+
+
+export const positionRoutes = new Elysia({ prefix: '/api/positions' })
+
+  // List positions
+  .get('/', async ({ query }) => {
+    const conditions = []
+    if (query.mode) conditions.push(eq(positions.mode, query.mode as any))
+    if (query.strategyId) conditions.push(eq(positions.strategyId, Number(query.strategyId)))
+
+    const rows = await db
+      .select()
+      .from(positions)
+      .where(conditions.length > 0 ? and(...conditions) : undefined)
+      .orderBy(desc(positions.openedAt))
+
+    return { success: true, data: rows }
+  }, {
+    query: t.Object({
+      mode: t.Optional(t.String()),
+      strategyId: t.Optional(t.String()),
+    }),
+  })
+
+  // Close position (mark for closing)
+  .post('/:id/close', async ({ params }) => {
+    const id = Number(params.id)
+    const [existing] = await db.select().from(positions).where(eq(positions.id, id))
+    if (!existing) return { success: false, error: { code: 'NOT_FOUND', message: 'Position not found' } }
+
+    // In real flow, this would place a closing order with the broker
+    await db.delete(positions).where(eq(positions.id, id))
+    return { success: true, data: { id, message: 'Position closed' } }
+  })
+
+
+export const portfolioRoutes = new Elysia({ prefix: '/api/portfolio' })
+
+  // Portfolio overview (aggregate)
+  .get('/overview', async ({ query }) => {
+    const mode = (query.mode ?? 'paper') as any
+
+    // Get all open positions for this mode
+    const posRows = await db.select().from(positions).where(eq(positions.mode, mode))
+
+    const totalPositionsValue = posRows.reduce((sum, p) => sum + Number(p.currentPrice ?? p.averageEntryPrice) * p.quantity, 0)
+    const unrealizedPnl = posRows.reduce((sum, p) => sum + Number(p.unrealizedPnl ?? 0), 0)
+
+    // Get realized P&L from closed trades
+    const [realized] = await db.select({
+      totalPnl: sql<number>`coalesce(sum(${trades.pnl}::numeric), 0)`,
+      totalFees: sql<number>`coalesce(sum(${trades.fees}::numeric), 0)`,
+    }).from(trades).where(and(eq(trades.mode, mode), eq(trades.status, 'closed')))
+
+    return {
+      success: true,
+      data: {
+        mode,
+        openPositions: posRows.length,
+        positionsValue: totalPositionsValue,
+        unrealizedPnl,
+        realizedPnl: Number(realized.totalPnl),
+        totalFees: Number(realized.totalFees),
+        netPnl: Number(realized.totalPnl) + unrealizedPnl - Number(realized.totalFees),
+      },
+    }
+  }, {
+    query: t.Object({
+      mode: t.Optional(t.String()),
+    }),
+  })
+
+  // Portfolio equity curve (snapshots)
+  .get('/equity-curve', async ({ query }) => {
+    const conditions = []
+    if (query.mode) conditions.push(eq(portfolioSnapshots.mode, query.mode as any))
+    if (query.from) conditions.push(gte(portfolioSnapshots.timestamp, new Date(query.from)))
+    if (query.to) conditions.push(lte(portfolioSnapshots.timestamp, new Date(query.to)))
+
+    const rows = await db
+      .select()
+      .from(portfolioSnapshots)
+      .where(conditions.length > 0 ? and(...conditions) : undefined)
+      .orderBy(portfolioSnapshots.timestamp)
+      .limit(1000)
+
+    return { success: true, data: rows }
+  }, {
+    query: t.Object({
+      mode: t.Optional(t.String()),
+      from: t.Optional(t.String()),
+      to: t.Optional(t.String()),
+    }),
+  })
