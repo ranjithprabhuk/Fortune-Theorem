@@ -268,10 +268,13 @@ CREATE TABLE portfolio_snapshots (
   day_pnl DECIMAL(12,2),
   unrealized_pnl DECIMAL(12,2),
   realized_pnl DECIMAL(12,2),
-  PRIMARY KEY (timestamp, mode, COALESCE(strategy_id, 0))
+  PRIMARY KEY (timestamp, mode)
 );
 
 SELECT create_hypertable('portfolio_snapshots', 'timestamp', chunk_time_interval => INTERVAL '1 month');
+
+CREATE UNIQUE INDEX idx_portfolio_snapshots_unique
+  ON portfolio_snapshots (timestamp, mode, COALESCE(strategy_id, 0));
 
 -- 3.11 auth_tokens
 CREATE TABLE auth_tokens (
