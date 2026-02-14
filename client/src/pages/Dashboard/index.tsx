@@ -1,16 +1,18 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { formatINR, pnlColor, formatPct } from '@/lib/format'
+import { useStrategyStore, type StrategyRow } from '@/stores/strategyStore'
+import { useTradeStore } from '@/stores/tradeStore'
 import {
   XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, Area, AreaChart,
 } from 'recharts'
 
-// ── Mock data (will be replaced with real API/WebSocket data) ──
+// ── Fallback mock data (used when DB not connected) ──
 
 const MOCK_PORTFOLIO = {
   totalValue: 1247832.50,
@@ -26,11 +28,11 @@ const MOCK_PORTFOLIO = {
   totalTrades: 22,
 }
 
-const MOCK_STRATEGIES = [
-  { id: '1', name: 'NIFTY Iron Condor', mode: 'LIVE' as const, instrument: 'NIFTY 27FEB FUT', pnl: 4250.00, position: 'Short 50 @ ₹22,450.00', duration: '2h 15m', status: 'running' as const },
-  { id: '2', name: 'BANKNIFTY Straddle', mode: 'LIVE' as const, instrument: 'BANKNIFTY 27FEB FUT', pnl: -1200.50, position: 'Long 25 @ ₹48,120.00', duration: '1h 45m', status: 'running' as const },
-  { id: '3', name: 'NIFTY Momentum', mode: 'PAPER' as const, instrument: 'NIFTY 50', pnl: 850.00, position: 'No Position', duration: '3h 00m', status: 'running' as const },
-  { id: '4', name: 'Theta Decay Spread', mode: 'STOPPED' as const, instrument: 'NIFTY 27MAR 22500CE', pnl: 0, position: 'No Position', duration: '—', status: 'stopped' as const },
+const MOCK_STRATEGIES: StrategyRow[] = [
+  { id: 1, name: 'NIFTY Iron Condor', type: 'code', status: 'running', currentMode: 'live', isEnabled: true, exchange: 'NFO', tradingsymbol: 'NIFTY 27FEB FUT', capitalAllocated: '500000', maxPositions: 2, productType: 'NRML', folder: 'default', tags: null, code: null, visualDefinition: null, parametersSchema: null, parametersValues: null, description: null, version: 1, createdAt: '', updatedAt: '' },
+  { id: 2, name: 'BANKNIFTY Straddle', type: 'code', status: 'running', currentMode: 'live', isEnabled: true, exchange: 'NFO', tradingsymbol: 'BANKNIFTY 27FEB FUT', capitalAllocated: '300000', maxPositions: 1, productType: 'NRML', folder: 'default', tags: null, code: null, visualDefinition: null, parametersSchema: null, parametersValues: null, description: null, version: 1, createdAt: '', updatedAt: '' },
+  { id: 3, name: 'NIFTY Momentum', type: 'code', status: 'running', currentMode: 'paper', isEnabled: true, exchange: 'NSE', tradingsymbol: 'NIFTY 50', capitalAllocated: '200000', maxPositions: 1, productType: 'MIS', folder: 'default', tags: null, code: null, visualDefinition: null, parametersSchema: null, parametersValues: null, description: null, version: 1, createdAt: '', updatedAt: '' },
+  { id: 4, name: 'Theta Decay Spread', type: 'code', status: 'stopped', currentMode: null, isEnabled: false, exchange: 'NFO', tradingsymbol: 'NIFTY 27MAR 22500CE', capitalAllocated: '100000', maxPositions: 1, productType: 'NRML', folder: 'default', tags: null, code: null, visualDefinition: null, parametersSchema: null, parametersValues: null, description: null, version: 1, createdAt: '', updatedAt: '' },
 ]
 
 const MOCK_TRADES = [
@@ -71,7 +73,22 @@ const MOCK_PNL_DATA = generatePnlData()
 
 function PortfolioCards() {
   const navigate = useNavigate()
-  const p = MOCK_PORTFOLIO
+  const { summary } = useTradeStore()
+  const p = summary
+    ? {
+        totalValue: 1000000 + summary.netPnl,
+        dayChange: summary.netPnl,
+        dayChangePct: summary.totalPnl !== 0 ? (summary.netPnl / 1000000) * 100 : 0,
+        todayPnl: summary.netPnl,
+        realizedPnl: summary.totalPnl,
+        unrealizedPnl: 0,
+        overallPnl: summary.netPnl,
+        overallReturnPct: (summary.netPnl / 1000000) * 100,
+        winRate: summary.winRate,
+        wins: summary.winningTrades,
+        totalTrades: summary.totalTrades,
+      }
+    : MOCK_PORTFOLIO
 
   return (
     <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -129,9 +146,11 @@ function PortfolioCards() {
 
 function ActiveStrategies() {
   const navigate = useNavigate()
-  const strategies = MOCK_STRATEGIES
-  const live = strategies.filter(s => s.mode === 'LIVE' && s.status === 'running').length
-  const paper = strategies.filter(s => s.mode === 'PAPER').length
+  const { strategies: apiStrategies } = useStrategyStore()
+  const strategies = apiStrategies.length > 0 ? apiStrategies : MOCK_STRATEGIES
+
+  const live = strategies.filter(s => s.currentMode === 'live' && s.status === 'running').length
+  const paper = strategies.filter(s => s.currentMode === 'paper').length
   const stopped = strategies.filter(s => s.status === 'stopped').length
 
   return (
@@ -148,28 +167,28 @@ function ActiveStrategies() {
         </p>
       </CardHeader>
       <CardContent className="flex-1 overflow-y-auto space-y-2 pt-0">
-        {strategies.map(s => (
-          <div
-            key={s.id}
-            className="flex items-center gap-3 p-2 rounded-md hover:bg-accent/50 cursor-pointer"
-            onClick={() => navigate('/trade-monitor')}
-          >
-            <StatusDot status={s.status} mode={s.mode} />
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-medium truncate">{s.name}</span>
-                <ModeBadge mode={s.mode} />
+        {strategies.map(s => {
+          const mode = s.currentMode === 'live' ? 'LIVE' : s.currentMode === 'paper' ? 'PAPER' : 'STOPPED'
+          return (
+            <div
+              key={s.id}
+              className="flex items-center gap-3 p-2 rounded-md hover:bg-accent/50 cursor-pointer"
+              onClick={() => navigate('/trade-monitor')}
+            >
+              <StatusDot status={s.status} mode={mode} />
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-medium truncate">{s.name}</span>
+                  <ModeBadge mode={mode} />
+                </div>
+                <p className="text-xs text-muted-foreground truncate">{s.tradingsymbol ?? 'No instrument'}</p>
               </div>
-              <p className="text-xs text-muted-foreground truncate">{s.instrument}</p>
+              <div className="text-right">
+                <p className="text-xs text-muted-foreground">{s.status}</p>
+              </div>
             </div>
-            <div className="text-right">
-              <p className={`text-sm font-medium ${pnlColor(s.pnl)}`}>
-                {s.pnl > 0 ? '+' : ''}{s.pnl !== 0 ? `₹${formatINR(s.pnl)}` : '—'}
-              </p>
-              <p className="text-xs text-muted-foreground">{s.duration}</p>
-            </div>
-          </div>
-        ))}
+          )
+        })}
       </CardContent>
     </Card>
   )
@@ -275,7 +294,21 @@ function PnlChart() {
 
 function RecentTrades() {
   const navigate = useNavigate()
-  const trades = MOCK_TRADES
+  const { trades: apiTrades } = useTradeStore()
+
+  const displayTrades = apiTrades.length > 0
+    ? apiTrades.slice(0, 6).map(t => ({
+        id: String(t.id),
+        time: new Date(t.entryTime).toLocaleTimeString('en-IN', { hour12: false }),
+        symbol: t.tradingsymbol,
+        side: (t.side === 'BUY' ? 'B' : 'S') as 'B' | 'S',
+        qty: t.quantity,
+        price: Number(t.entryPrice),
+        pnl: t.pnl ? Number(t.pnl) : null,
+        strategy: `Strategy #${t.strategyId ?? ''}`,
+        mode: (t.mode === 'live' ? 'LIVE' : 'PAPER') as 'LIVE' | 'PAPER',
+      }))
+    : MOCK_TRADES
 
   return (
     <Card className="flex flex-col h-full">
@@ -288,7 +321,7 @@ function RecentTrades() {
         </div>
       </CardHeader>
       <CardContent className="flex-1 overflow-y-auto space-y-1 pt-0">
-        {trades.map(t => (
+        {displayTrades.map(t => (
           <div
             key={t.id}
             className={`flex items-center gap-3 p-2 rounded text-sm cursor-pointer hover:bg-accent/50 ${
@@ -392,6 +425,16 @@ function MarketOverview() {
 // ── Main Dashboard ──
 
 export default function Dashboard() {
+  const fetchStrategies = useStrategyStore(s => s.fetch)
+  const fetchTrades = useTradeStore(s => s.fetchTrades)
+  const fetchSummary = useTradeStore(s => s.fetchSummary)
+
+  useEffect(() => {
+    fetchStrategies()
+    fetchTrades({ limit: '10' })
+    fetchSummary()
+  }, [])
+
   return (
     <div className="space-y-4 p-4">
       <PortfolioCards />

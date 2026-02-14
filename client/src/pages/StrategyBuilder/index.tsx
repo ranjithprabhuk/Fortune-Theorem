@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
+import { useStrategyStore } from '@/stores/strategyStore'
 
 const NODE_CATEGORIES = [
   {
@@ -65,6 +66,18 @@ export default function StrategyBuilder() {
   const [mode, setMode] = useState<BuilderMode>('visual')
   const [strategyName, setStrategyName] = useState('Untitled Strategy')
   const [selectedNode, setSelectedNode] = useState<string | null>(null)
+  const { strategies: apiStrategies, fetch: fetchStrategies, create: createStrategy } = useStrategyStore()
+
+  useEffect(() => { fetchStrategies() }, [])
+
+  const strategyList = apiStrategies.length > 0
+    ? apiStrategies.map(s => ({ id: String(s.id), name: s.name, instrument: s.tradingsymbol ?? 'N/A', modified: new Date(s.updatedAt).toLocaleDateString(), status: s.status }))
+    : MOCK_STRATEGIES
+
+  const handleSave = async () => {
+    await createStrategy({ name: strategyName, type: mode, code: mode === 'code' ? '// strategy code' : undefined })
+    await fetchStrategies()
+  }
 
   return (
     <div className="flex h-full">
@@ -112,7 +125,7 @@ export default function StrategyBuilder() {
         {mode !== 'visual' && (
           <div className="flex-1 overflow-y-auto p-2">
             <p className="text-xs font-semibold text-muted-foreground px-2 mb-2">My Strategies</p>
-            {MOCK_STRATEGIES.map(s => (
+            {strategyList.map(s => (
               <div key={s.id} className="px-2 py-2 rounded-md hover:bg-accent/50 cursor-pointer text-xs mb-1">
                 <span className="font-medium">{s.name}</span>
                 <span className="block text-muted-foreground text-[10px]">{s.instrument} · {s.modified}</span>
@@ -144,7 +157,7 @@ export default function StrategyBuilder() {
             <Button variant="outline" size="sm" className="h-7 text-xs">
               Validate
             </Button>
-            <Button size="sm" className="h-7 text-xs">
+            <Button size="sm" className="h-7 text-xs" onClick={handleSave}>
               Save
             </Button>
           </div>
