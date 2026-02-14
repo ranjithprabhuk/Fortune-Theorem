@@ -3,6 +3,7 @@ import { cors } from '@elysiajs/cors'
 
 import { healthRoutes } from './routes/health'
 import { settingsRoutes } from './routes/settings'
+import { marketDataRoutes } from './routes/market-data'
 import { createWebSocketRoutes } from './ws/server'
 import { log } from './utils/logger'
 
@@ -23,6 +24,7 @@ const app = new Elysia()
   })
   .use(healthRoutes)
   .use(settingsRoutes)
+  .use(marketDataRoutes)
   .use(createWebSocketRoutes())
   .listen(port)
 
