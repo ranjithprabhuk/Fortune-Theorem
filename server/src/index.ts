@@ -1,5 +1,6 @@
 import { Elysia } from 'elysia'
 import { cors } from '@elysiajs/cors'
+import { swagger } from '@elysiajs/swagger'
 
 import { healthRoutes } from './routes/health'
 import { settingsRoutes } from './routes/settings'
@@ -11,6 +12,20 @@ const port = process.env.PORT ?? 3000
 
 const app = new Elysia()
   .use(cors({ origin: 'http://localhost:5173' }))
+  .use(swagger({
+    documentation: {
+      info: {
+        title: 'Fortune Theorem API',
+        version: '1.0.0',
+        description: 'AI-Powered Algorithmic Trading Platform for Indian Markets',
+      },
+      tags: [
+        { name: 'Health', description: 'Server health checks' },
+        { name: 'Settings', description: 'Application settings management' },
+        { name: 'Market Data', description: 'Instruments, candles, and historical data' },
+      ],
+    },
+  }))
   .onError(({ code, error, path }) => {
     log.error(`[${code}] ${path}: ${error.message}`)
     return {
