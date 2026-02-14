@@ -10,6 +10,8 @@ import { tradeRoutes, orderRoutes, positionRoutes, portfolioRoutes } from './rou
 import { backtestRoutes } from './routes/backtests'
 import { watchlistRoutes } from './routes/watchlists'
 import { aiRoutes } from './routes/ai'
+import { paperTradingRoutes } from './routes/paper-trading'
+import { liveTradingRoutes } from './routes/live-trading'
 import { createWebSocketRoutes } from './ws/server'
 import { log } from './utils/logger'
 
@@ -36,6 +38,8 @@ const app = new Elysia()
         { name: 'Backtests', description: 'Backtesting engine and results' },
         { name: 'Watchlists', description: 'Watchlist management' },
         { name: 'AI', description: 'AI trading assistant conversations' },
+        { name: 'Paper Trading', description: 'Paper trading engine management' },
+        { name: 'Live Trading', description: 'Live trading engine and risk management' },
       ],
     },
   }))
@@ -61,6 +65,8 @@ const app = new Elysia()
   .use(backtestRoutes)
   .use(watchlistRoutes)
   .use(aiRoutes)
+  .use(paperTradingRoutes)
+  .use(liveTradingRoutes)
   .use(createWebSocketRoutes())
   .listen(port)
 
