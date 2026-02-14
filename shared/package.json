@@ -1,0 +1,5 @@
+{
+  "name": "@fortune-theorem/shared",
+  "private": true,
+  "type": "module"
+}
