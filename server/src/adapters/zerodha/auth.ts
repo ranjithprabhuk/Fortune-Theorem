@@ -1,4 +1,5 @@
-import { TOTP } from 'otplib'
+import otplib from 'otplib'
+const { authenticator } = otplib
 import { log } from '../../utils/logger'
 import { encrypt, decrypt } from '../../utils/crypto'
 import { db } from '../../db/client'
@@ -40,18 +41,18 @@ async function loginStep1(userId: string, password: string): Promise<string> {
 /** Generate TOTP code, waiting for next window if too close to expiry */
 function generateTOTP(secret: string): string {
   // Check remaining time in current window
-  const remaining = TOTP.timeRemaining()
+  const remaining = authenticator.timeRemaining()
   if (remaining < 3) {
     // Too close to window boundary, this is handled by caller via delay
     log.debug('TOTP window near expiry, code may be stale')
   }
-  return TOTP.generate(secret)
+  return authenticator.generate(secret)
 }
 
 /** Perform Zerodha login step 2: submit TOTP, extract enctoken from cookies */
 async function loginStep2(userId: string, requestId: string, totpSecret: string): Promise<string> {
   // Wait if near TOTP window boundary
-  const remaining = TOTP.timeRemaining()
+  const remaining = authenticator.timeRemaining()
   if (remaining < 3) {
     log.debug(`Waiting ${remaining + 1}s for next TOTP window`)
     await new Promise(r => setTimeout(r, (remaining + 1) * 1000))
