@@ -82,7 +82,7 @@ export const watchlistRoutes = new Elysia({ prefix: '/api/watchlists' })
   })
 
   // Remove item from watchlist
-  .delete('/:watchlistId/items/:itemId', async ({ params }) => {
+  .delete('/:id/items/:itemId', async ({ params }) => {
     const itemId = Number(params.itemId)
     const [existing] = await db.select().from(watchlistItems).where(eq(watchlistItems.id, itemId))
     if (!existing) return { success: false, error: { code: 'NOT_FOUND', message: 'Item not found' } }
