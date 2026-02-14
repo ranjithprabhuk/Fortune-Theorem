@@ -1,8 +1,136 @@
+import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { formatINR, pnlColor, formatPct } from '@/lib/format'
+import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts'
+
+const MOCK_PORTFOLIO = {
+  startingCapital: 1000000, cashBalance: 875420.50, currentValue: 1042350.75,
+  todayPnl: 8750.25, overallPnl: 42350.75, overallReturnPct: 4.24,
+}
+
+const MOCK_POSITIONS = [
+  { symbol: 'NIFTY24FEB FUT', exchange: 'NFO', product: 'NRML', qty: 50, avgPrice: 22180, ltp: 22350.50, pnl: 8525.00, pnlPct: 0.77, dayChange: 125.50 },
+  { symbol: 'BANKNIFTY24FEB 48000CE', exchange: 'NFO', product: 'NRML', qty: -25, avgPrice: 450.00, ltp: 380.25, pnl: 1743.75, pnlPct: 15.5, dayChange: -45.75 },
+]
+
+const MOCK_ORDERS = [
+  { id: 'P001', time: '14:32:15', symbol: 'NIFTY24FEB FUT', side: 'BUY', type: 'MARKET', qty: 50, filledQty: 50, price: 0, status: 'COMPLETE' as const },
+  { id: 'P002', time: '13:45:00', symbol: 'BANKNIFTY24FEB 48000CE', side: 'SELL', type: 'LIMIT', qty: 25, filledQty: 25, price: 450.00, status: 'COMPLETE' as const },
+  { id: 'P003', time: '10:15:30', symbol: 'NIFTY24FEB 23500PE', side: 'BUY', type: 'SL-LMT', qty: 50, filledQty: 0, price: 95.00, status: 'PENDING' as const },
+]
+
+function generateEquity() {
+  const data = []
+  let v = 1000000
+  for (let d = 0; d < 30; d++) {
+    v += (Math.random() - 0.42) * 5000
+    data.push({ day: `Day ${d + 1}`, value: Math.round(v) })
+  }
+  return data
+}
+const MOCK_EQUITY = generateEquity()
+
 export default function PaperTrading() {
+  const [tab, setTab] = useState<'positions' | 'orders' | 'trades'>('positions')
+  const navigate = useNavigate()
+  const p = MOCK_PORTFOLIO
+
   return (
-    <div>
-      <h1 className="text-xl font-semibold mb-4">Paper Trading</h1>
-      <p className="text-muted-foreground">Simulated trading with real-time market data.</p>
+    <div className="p-4 space-y-4">
+      <div className="border-2 border-blue-500/30 rounded-lg p-4 bg-blue-500/5">
+        <div className="flex items-center justify-between mb-4">
+          <div className="flex items-center gap-3">
+            <Badge className="bg-blue-500 text-white">PAPER TRADING</Badge>
+            <h1 className="text-xl font-semibold">Paper Trading Dashboard</h1>
+          </div>
+          <Button size="sm" onClick={() => navigate('/live-trading')}>Go Live</Button>
+        </div>
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+          <div><p className="text-xs text-muted-foreground">Starting Capital</p><p className="text-lg font-bold">₹{formatINR(p.startingCapital)}</p></div>
+          <div><p className="text-xs text-muted-foreground">Cash Balance</p><p className="text-lg font-bold">₹{formatINR(p.cashBalance)}</p></div>
+          <div><p className="text-xs text-muted-foreground">Current Value</p><p className="text-lg font-bold">₹{formatINR(p.currentValue)}</p></div>
+          <div><p className="text-xs text-muted-foreground">Today's P&L</p><p className={`text-lg font-bold ${pnlColor(p.todayPnl)}`}>{p.todayPnl > 0 ? '+' : ''}₹{formatINR(p.todayPnl)}</p></div>
+          <div><p className="text-xs text-muted-foreground">Overall P&L</p><p className={`text-lg font-bold ${pnlColor(p.overallPnl)}`}>{p.overallPnl > 0 ? '+' : ''}₹{formatINR(p.overallPnl)} ({formatPct(p.overallReturnPct)})</p></div>
+        </div>
+      </div>
+
+      <Card>
+        <CardHeader className="pb-2"><CardTitle className="text-base">Equity Curve</CardTitle></CardHeader>
+        <CardContent>
+          <ResponsiveContainer width="100%" height={200}>
+            <AreaChart data={MOCK_EQUITY}>
+              <defs><linearGradient id="paperEq" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="#3b82f6" stopOpacity={0.3} /><stop offset="95%" stopColor="#3b82f6" stopOpacity={0} /></linearGradient></defs>
+              <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+              <XAxis dataKey="day" tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} interval="preserveStartEnd" />
+              <YAxis tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} tickFormatter={(v: number) => `₹${(v / 100000).toFixed(1)}L`} />
+              <Tooltip contentStyle={{ backgroundColor: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: '8px', fontSize: '12px' }} />
+              <Area type="monotone" dataKey="value" stroke="#3b82f6" strokeWidth={2} fill="url(#paperEq)" />
+            </AreaChart>
+          </ResponsiveContainer>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="pb-2">
+          <div className="flex items-center gap-2">
+            {(['positions', 'orders', 'trades'] as const).map(t => (
+              <button key={t} onClick={() => setTab(t)} className={`px-3 py-1.5 text-xs font-medium rounded capitalize ${tab === t ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-accent'}`}>{t}</button>
+            ))}
+          </div>
+        </CardHeader>
+        <CardContent>
+          {tab === 'positions' && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead><tr className="border-b border-border text-xs text-muted-foreground">
+                  <th className="text-left py-2 px-2">Symbol</th><th className="text-left py-2 px-2">Exchange</th><th className="text-right py-2 px-2">Qty</th>
+                  <th className="text-right py-2 px-2">Avg Price</th><th className="text-right py-2 px-2">LTP</th><th className="text-right py-2 px-2">P&L</th>
+                  <th className="text-right py-2 px-2">P&L %</th><th className="text-center py-2 px-2">Action</th>
+                </tr></thead>
+                <tbody>{MOCK_POSITIONS.map(pos => (
+                  <tr key={pos.symbol} className="border-b border-border/50">
+                    <td className="py-2 px-2 text-xs font-medium">{pos.symbol}</td>
+                    <td className="py-2 px-2 text-xs">{pos.exchange}</td>
+                    <td className={`py-2 px-2 text-xs text-right ${pos.qty > 0 ? 'text-green-500' : 'text-red-500'}`}>{pos.qty}</td>
+                    <td className="py-2 px-2 text-xs text-right">₹{formatINR(pos.avgPrice)}</td>
+                    <td className="py-2 px-2 text-xs text-right">₹{formatINR(pos.ltp)}</td>
+                    <td className={`py-2 px-2 text-xs text-right font-medium ${pnlColor(pos.pnl)}`}>{pos.pnl > 0 ? '+' : ''}₹{formatINR(pos.pnl)}</td>
+                    <td className={`py-2 px-2 text-xs text-right ${pnlColor(pos.pnlPct)}`}>{formatPct(pos.pnlPct)}</td>
+                    <td className="py-2 px-2 text-center"><Button variant="outline" size="sm" className="h-6 text-[10px]">Close</Button></td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+          )}
+          {tab === 'orders' && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead><tr className="border-b border-border text-xs text-muted-foreground">
+                  <th className="text-left py-2 px-2">ID</th><th className="text-left py-2 px-2">Time</th><th className="text-left py-2 px-2">Symbol</th>
+                  <th className="text-left py-2 px-2">Side</th><th className="text-left py-2 px-2">Type</th><th className="text-right py-2 px-2">Qty</th>
+                  <th className="text-right py-2 px-2">Price</th><th className="text-left py-2 px-2">Status</th>
+                </tr></thead>
+                <tbody>{MOCK_ORDERS.map(o => (
+                  <tr key={o.id} className="border-b border-border/50">
+                    <td className="py-2 px-2 text-xs text-muted-foreground">{o.id}</td>
+                    <td className="py-2 px-2 text-xs">{o.time}</td>
+                    <td className="py-2 px-2 text-xs font-medium">{o.symbol}</td>
+                    <td className="py-2 px-2"><span className={`text-xs font-medium ${o.side === 'BUY' ? 'text-green-500' : 'text-red-500'}`}>{o.side}</span></td>
+                    <td className="py-2 px-2 text-xs">{o.type}</td>
+                    <td className="py-2 px-2 text-xs text-right">{o.qty}</td>
+                    <td className="py-2 px-2 text-xs text-right">{o.price > 0 ? `₹${formatINR(o.price)}` : 'MKT'}</td>
+                    <td className="py-2 px-2"><Badge variant="outline" className={`text-[10px] py-0 h-5 ${o.status === 'COMPLETE' ? 'text-green-500 border-green-500/30' : 'text-yellow-500 border-yellow-500/30'}`}>{o.status}</Badge></td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+          )}
+          {tab === 'trades' && <div className="text-center py-8 text-muted-foreground text-sm">Trade history will appear here as orders are filled</div>}
+        </CardContent>
+      </Card>
     </div>
   )
 }
