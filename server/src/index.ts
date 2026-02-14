@@ -3,6 +3,7 @@ import { cors } from '@elysiajs/cors'
 
 import { healthRoutes } from './routes/health'
 import { settingsRoutes } from './routes/settings'
+import { createWebSocketRoutes } from './ws/server'
 import { log } from './utils/logger'
 
 const port = process.env.PORT ?? 3000
@@ -22,6 +23,7 @@ const app = new Elysia()
   })
   .use(healthRoutes)
   .use(settingsRoutes)
+  .use(createWebSocketRoutes())
   .listen(port)
 
 log.info(`Server running at http://localhost:${app.server?.port}`)
