@@ -53,7 +53,7 @@ export default function TradingTerminal() {
     setSubmitting(true)
     setLastStatus(null)
     try {
-      const endpoint = mode === 'PAPER' ? '/paper-trading/order' : '/live-trading/order'
+      const endpoint = mode === 'PAPER' ? '/paper/order' : '/live/order'
       const res = await api.post<unknown>(endpoint, {
         exchange: 'NFO',
         tradingsymbol: instrument,

@@ -42,7 +42,7 @@ export default function PaperTrading() {
     fetchPositions({ mode: 'paper' })
     fetchOrders({ mode: 'paper' })
     fetchTrades({ mode: 'paper' })
-    api.get<PaperStatus>('/paper-trading/status').then(res => {
+    api.get<PaperStatus>('/paper/status').then(res => {
       if (res.data) setPaperStatus(res.data)
     })
   }, [])

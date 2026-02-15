@@ -1,16 +1,39 @@
 import { Elysia, t } from 'elysia'
 import { paperEngine } from '../engine/paper'
+import { db } from '../db/client'
+import { positions, trades } from '../db/schema'
+import { eq, sum } from 'drizzle-orm'
 
 export const paperTradingRoutes = new Elysia({ prefix: '/api/paper' })
 
   // Engine status
-  .get('/status', () => ({
-    success: true,
-    data: {
-      running: paperEngine.isRunning(),
-      cash: paperEngine.getCash(),
-    },
-  }))
+  .get('/status', async () => {
+    const paperPositions = await db.select().from(positions).where(eq(positions.mode, 'paper'))
+    const positionsMap: Record<string, { symbol: string; side: string; qty: number; avgPrice: number; currentPrice: number; pnl: number }> = {}
+    for (const p of paperPositions) {
+      positionsMap[p.tradingsymbol] = {
+        symbol: p.tradingsymbol,
+        side: p.side,
+        qty: p.quantity,
+        avgPrice: Number(p.averageEntryPrice),
+        currentPrice: Number(p.currentPrice ?? p.averageEntryPrice),
+        pnl: Number(p.unrealizedPnl ?? 0),
+      }
+    }
+    const [pnlRow] = await db.select({ total: sum(trades.pnl) }).from(trades).where(eq(trades.mode, 'paper'))
+    const totalPnl = Number(pnlRow?.total ?? 0)
+
+    return {
+      success: true,
+      data: {
+        running: paperEngine.isRunning(),
+        cash: paperEngine.getCash(),
+        startingCapital: 1000000,
+        positions: positionsMap,
+        totalPnl,
+      },
+    }
+  })
 
   // Start engine
   .post('/start', () => {

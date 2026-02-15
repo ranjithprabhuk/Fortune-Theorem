@@ -58,7 +58,7 @@ export default function LiveTrading() {
   ]
 
   async function handleKillSwitch() {
-    await api.post('/live-trading/kill-switch', {})
+    await api.post('/live/kill', {})
     fetchStrategies()
   }
 
