@@ -14,14 +14,6 @@ export const quoteRateLimiter = new RateLimiter({
   name: 'zerodha-quotes',
 })
 
-/** Build instrument query param (i=NSE:INFY) from InstrumentKey */
-function buildInstrumentParam(key: InstrumentKey): string | null {
-  if ('exchange' in key && 'tradingsymbol' in key) {
-    return `${key.exchange}:${key.tradingsymbol}`
-  }
-  // Token-based keys need symbol lookup; return null for now
-  return null
-}
 
 /** Fetch full quotes for multiple instruments */
 export async function fetchQuotes(

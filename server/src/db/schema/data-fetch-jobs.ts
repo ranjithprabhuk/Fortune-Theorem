@@ -1,9 +1,9 @@
-import { pgTable, serial, integer, varchar, date, text, timestamp, index } from 'drizzle-orm/pg-core'
+import { pgTable, serial, integer, bigint, varchar, date, text, timestamp, index } from 'drizzle-orm/pg-core'
 import { exchangeEnum, candleIntervalEnum, fetchStatusEnum } from './enums'
 
 export const dataFetchJobs = pgTable('data_fetch_jobs', {
   id: serial('id').primaryKey(),
-  instrumentToken: integer('instrument_token').notNull(),
+  instrumentToken: bigint('instrument_token', { mode: 'number' }).notNull(),
   tradingsymbol: varchar('tradingsymbol', { length: 100 }),
   exchange: exchangeEnum('exchange').notNull(),
   fromDate: date('from_date').notNull(),

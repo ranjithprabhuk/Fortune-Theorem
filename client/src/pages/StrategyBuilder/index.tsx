@@ -1,11 +1,12 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
+import Editor from '@monaco-editor/react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
-import { useStrategyStore } from '@/stores/strategyStore'
+import { useStrategyStore, type StrategyRow } from '@/stores/strategyStore'
 
 const NODE_CATEGORIES = [
   {
@@ -54,29 +55,76 @@ const NODE_CATEGORIES = [
   },
 ]
 
-const MOCK_STRATEGIES = [
-  { id: '1', name: 'NIFTY Iron Condor', instrument: 'NIFTY 50', modified: '2h ago', status: 'saved' },
-  { id: '2', name: 'BANKNIFTY Straddle', instrument: 'BANK NIFTY', modified: '1d ago', status: 'saved' },
-  { id: '3', name: 'Momentum Scalper', instrument: 'NIFTY 50', modified: '3d ago', status: 'draft' },
-]
+const DEFAULT_STRATEGY_CODE = `// Strategy: SMA Crossover
+// Define onBar(ctx) to run on each candle close.
+// ctx provides: open, high, low, close, volume arrays
+// ctx.sma(period), ctx.ema(period), ctx.rsi(period) etc.
+// ctx.buy(qty), ctx.sell(qty), ctx.closePosition()
+// ctx.position — { side, quantity, averagePrice, unrealizedPnl }
+
+const name = "SMA Crossover"
+
+function onBar(ctx) {
+  const fast = ctx.sma(9)
+  const slow = ctx.sma(21)
+
+  if (fast.length < 2 || slow.length < 2) return
+
+  // Entry: Fast SMA crosses above Slow SMA
+  if (ctx.crossover(fast, slow) && ctx.position.side === 'FLAT') {
+    ctx.buy(50)
+    ctx.log('BUY signal: Fast SMA crossed above Slow SMA')
+  }
+
+  // Exit: Fast SMA crosses below Slow SMA
+  if (ctx.crossunder(fast, slow) && ctx.position.side === 'BUY') {
+    ctx.closePosition()
+    ctx.log('CLOSE signal: Fast SMA crossed below Slow SMA')
+  }
+}
+`
 
 type BuilderMode = 'visual' | 'code' | 'ai'
 
 export default function StrategyBuilder() {
-  const [mode, setMode] = useState<BuilderMode>('visual')
+  const [mode, setMode] = useState<BuilderMode>('code')
   const [strategyName, setStrategyName] = useState('Untitled Strategy')
   const [selectedNode, setSelectedNode] = useState<string | null>(null)
-  const { strategies: apiStrategies, fetch: fetchStrategies, create: createStrategy } = useStrategyStore()
+  const [code, setCode] = useState(DEFAULT_STRATEGY_CODE)
+  const [activeStrategyId, setActiveStrategyId] = useState<number | null>(null)
+  const [dirty, setDirty] = useState(false)
+  const { strategies: apiStrategies, fetch: fetchStrategies, create: createStrategy, update: updateStrategy } = useStrategyStore()
 
   useEffect(() => { fetchStrategies() }, [])
 
-  const strategyList = apiStrategies.length > 0
-    ? apiStrategies.map(s => ({ id: String(s.id), name: s.name, instrument: s.tradingsymbol ?? 'N/A', modified: new Date(s.updatedAt).toLocaleDateString(), status: s.status }))
-    : MOCK_STRATEGIES
+  const handleCodeChange = useCallback((value: string | undefined) => {
+    setCode(value ?? '')
+    setDirty(true)
+  }, [])
+
+  const handleSelectStrategy = useCallback((s: StrategyRow) => {
+    setActiveStrategyId(s.id)
+    setStrategyName(s.name)
+    setCode(s.code ?? DEFAULT_STRATEGY_CODE)
+    setDirty(false)
+  }, [])
 
   const handleSave = async () => {
-    await createStrategy({ name: strategyName, type: mode, code: mode === 'code' ? '// strategy code' : undefined })
+    if (activeStrategyId) {
+      await updateStrategy(activeStrategyId, { name: strategyName, code, type: 'code' })
+    } else {
+      const created = await createStrategy({ name: strategyName, type: 'code', code })
+      if (created) setActiveStrategyId(created.id)
+    }
+    setDirty(false)
     await fetchStrategies()
+  }
+
+  const handleNew = () => {
+    setActiveStrategyId(null)
+    setStrategyName('Untitled Strategy')
+    setCode(DEFAULT_STRATEGY_CODE)
+    setDirty(false)
   }
 
   return (
@@ -124,13 +172,27 @@ export default function StrategyBuilder() {
 
         {mode !== 'visual' && (
           <div className="flex-1 overflow-y-auto p-2">
-            <p className="text-xs font-semibold text-muted-foreground px-2 mb-2">My Strategies</p>
-            {strategyList.map(s => (
-              <div key={s.id} className="px-2 py-2 rounded-md hover:bg-accent/50 cursor-pointer text-xs mb-1">
+            <div className="flex items-center justify-between px-2 mb-2">
+              <p className="text-xs font-semibold text-muted-foreground">My Strategies</p>
+              <button onClick={handleNew} className="text-xs text-primary hover:underline">+ New</button>
+            </div>
+            {apiStrategies.map(s => (
+              <div
+                key={s.id}
+                onClick={() => handleSelectStrategy(s)}
+                className={`px-2 py-2 rounded-md cursor-pointer text-xs mb-1 ${
+                  activeStrategyId === s.id ? 'bg-accent' : 'hover:bg-accent/50'
+                }`}
+              >
                 <span className="font-medium">{s.name}</span>
-                <span className="block text-muted-foreground text-[10px]">{s.instrument} · {s.modified}</span>
+                <span className="block text-muted-foreground text-[10px]">
+                  {s.tradingsymbol ?? 'No instrument'} · {s.status}
+                </span>
               </div>
             ))}
+            {apiStrategies.length === 0 && (
+              <p className="text-xs text-muted-foreground px-2">No strategies yet. Click "+ New" to create one.</p>
+            )}
           </div>
         )}
       </div>
@@ -142,8 +204,9 @@ export default function StrategyBuilder() {
           <Input
             className="h-7 w-52 text-sm font-medium border-none bg-transparent focus-visible:ring-0 px-0"
             value={strategyName}
-            onChange={e => setStrategyName(e.target.value)}
+            onChange={e => { setStrategyName(e.target.value); setDirty(true) }}
           />
+          {dirty && <Badge variant="outline" className="text-yellow-500 border-yellow-500/30 text-[10px]">Unsaved</Badge>}
           <Separator orientation="vertical" className="h-6" />
           <div className="flex items-center gap-1 text-xs text-muted-foreground">
             <Label className="text-xs">Instrument:</Label>
@@ -154,10 +217,7 @@ export default function StrategyBuilder() {
             </select>
           </div>
           <div className="ml-auto flex gap-2">
-            <Button variant="outline" size="sm" className="h-7 text-xs">
-              Validate
-            </Button>
-            <Button size="sm" className="h-7 text-xs" onClick={handleSave}>
+            <Button variant="outline" size="sm" className="h-7 text-xs" onClick={handleSave}>
               Save
             </Button>
           </div>
@@ -166,12 +226,10 @@ export default function StrategyBuilder() {
         {/* Canvas */}
         {mode === 'visual' && (
           <div className="flex-1 bg-accent/20 relative overflow-hidden">
-            {/* Grid background */}
             <div className="absolute inset-0" style={{
               backgroundImage: 'radial-gradient(circle, hsl(var(--border)) 1px, transparent 1px)',
               backgroundSize: '24px 24px',
             }} />
-            {/* Empty state */}
             <div className="absolute inset-0 flex items-center justify-center">
               <div className="text-center">
                 <p className="text-muted-foreground text-sm">Drag nodes from the left panel to build your strategy</p>
@@ -183,39 +241,24 @@ export default function StrategyBuilder() {
         )}
 
         {mode === 'code' && (
-          <div className="flex-1 bg-zinc-950 p-4 font-mono text-sm text-zinc-300 overflow-auto">
-            <pre>{`// Strategy: ${strategyName}
-// Instrument: NIFTY 50
-// Timeframe: 5 minute
-
-import { Strategy, onTick, onBar } from '@fortune/sdk'
-
-export default class MyStrategy extends Strategy {
-  // Parameters
-  fastPeriod = 9
-  slowPeriod = 21
-  stopLossPct = 1.0
-  targetPct = 2.0
-
-  onBar(bar) {
-    const fastSMA = this.sma(this.close, this.fastPeriod)
-    const slowSMA = this.sma(this.close, this.slowPeriod)
-
-    // Entry: Fast SMA crosses above Slow SMA
-    if (this.crossover(fastSMA, slowSMA) && !this.hasPosition) {
-      this.buy({
-        quantity: this.calculateLotSize(),
-        stopLoss: bar.close * (1 - this.stopLossPct / 100),
-        target: bar.close * (1 + this.targetPct / 100),
-      })
-    }
-
-    // Exit: Fast SMA crosses below Slow SMA
-    if (this.crossunder(fastSMA, slowSMA) && this.hasPosition) {
-      this.closePosition()
-    }
-  }
-}`}</pre>
+          <div className="flex-1">
+            <Editor
+              height="100%"
+              defaultLanguage="javascript"
+              theme="vs-dark"
+              value={code}
+              onChange={handleCodeChange}
+              options={{
+                minimap: { enabled: false },
+                fontSize: 13,
+                lineNumbers: 'on',
+                scrollBeyondLastLine: false,
+                wordWrap: 'on',
+                tabSize: 2,
+                automaticLayout: true,
+                padding: { top: 12, bottom: 12 },
+              }}
+            />
           </div>
         )}
 

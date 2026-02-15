@@ -38,6 +38,7 @@ import { paperTradingRoutes } from './routes/paper-trading'
 import { liveTradingRoutes } from './routes/live-trading'
 import { brokerRoutes } from './routes/broker'
 import { createWebSocketRoutes } from './ws/server'
+import { bootstrap } from './startup'
 import { log } from './utils/logger'
 
 const port = process.env.PORT ?? 3000
@@ -70,12 +71,13 @@ const app = new Elysia()
     },
   }))
   .onError(({ code, error, path }) => {
-    log.error(`[${code}] ${path}: ${error.message}`)
+    const msg = 'message' in error ? error.message : String(error)
+    log.error(`[${code}] ${path}: ${msg}`)
     return {
       success: false,
       error: {
         code: code === 'VALIDATION' ? 'VALIDATION_ERROR' : 'INTERNAL_ERROR',
-        message: process.env.NODE_ENV === 'production' ? 'An error occurred' : error.message,
+        message: process.env.NODE_ENV === 'production' ? 'An error occurred' : msg,
         timestamp: new Date().toISOString(),
       },
     }
@@ -98,3 +100,8 @@ const app = new Elysia()
   .listen(port)
 
 log.info(`Server running at http://localhost:${app.server?.port}`)
+
+// Bootstrap engines after server is listening
+bootstrap().catch(err => {
+  log.error(`[Bootstrap] Failed: ${err instanceof Error ? err.message : err}`)
+})

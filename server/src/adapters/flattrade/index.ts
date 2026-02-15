@@ -8,7 +8,7 @@ import type {
   OCOOrderResponse, UserDetails, ScripSearchResult,
 } from '../../engine/broker/types'
 import type { OrderStatus } from '@shared/types'
-import { getFlattradeAuthURL, exchangeFlattradeToken, storeFlattradeToken, getValidJKey, invalidateJKey } from './auth'
+import { getFlattradeAuthURL, exchangeFlattradeToken, storeFlattradeToken, getValidJKey } from './auth'
 import { flattradeRequest, flattradeArrayRequest } from './api-client'
 
 /** Map our product types to Flattrade codes */
@@ -430,7 +430,7 @@ export class FlattradeAdapter implements ITradingProvider {
     }
   }
 
-  async modifyOCOOrder(alertId: string, order: OCOOrderRequest): Promise<OCOOrderResponse> {
+  async modifyOCOOrder(_alertId: string, order: OCOOrderRequest): Promise<OCOOrderResponse> {
     // OCO modification follows same pattern as GTT modification
     return this.placeOCOOrder(order) // Flattrade may require cancel + re-place
   }

@@ -1,5 +1,6 @@
 import type { Tick } from '@shared/types'
-import type { BrokerOrder, OrderStatus } from './types'
+import type { BrokerOrder } from './types'
+import type { OrderStatus } from '@shared/types'
 
 // ─── Event Types ─────────────────────────────────────────────────────
 

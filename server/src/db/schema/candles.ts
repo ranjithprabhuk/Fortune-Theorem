@@ -3,7 +3,7 @@ import { candleIntervalEnum } from './enums'
 
 export const candles = pgTable('candles', {
   timestamp: timestamp('timestamp', { withTimezone: true }).notNull(),
-  instrumentToken: integer('instrument_token').notNull(),
+  instrumentToken: bigint('instrument_token', { mode: 'number' }).notNull(),
   interval: candleIntervalEnum('interval').default('1m').notNull(),
   open: numeric('open', { precision: 12, scale: 2 }).notNull(),
   high: numeric('high', { precision: 12, scale: 2 }).notNull(),

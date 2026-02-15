@@ -1,4 +1,3 @@
-import { log } from '../../utils/logger'
 import { mapFlattradeError, BrokerApiError } from '../../engine/broker/errors'
 
 const BASE_URL = 'https://piconnect.flattrade.in/PiConnectAPI'
@@ -13,7 +12,7 @@ interface FlattradeResponse {
  * Make a POST request to the Flattrade PiConnect API.
  * All Flattrade endpoints use POST with jData/jKey body encoding.
  */
-export async function flattradeRequest<T extends FlattradeResponse>(
+export async function flattradeRequest<T extends Record<string, any> = FlattradeResponse>(
   endpoint: string,
   payload: Record<string, any>,
   jKey: string
@@ -75,7 +74,7 @@ export async function flattradeArrayRequest<T>(
     })
   }
 
-  const data = await res.json()
+  const data: any = await res.json()
 
   // Array responses come as arrays directly, or wrapped in stat
   if (Array.isArray(data)) return data as T[]

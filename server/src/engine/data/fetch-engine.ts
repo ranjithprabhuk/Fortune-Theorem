@@ -1,22 +1,26 @@
 import { log } from '../../utils/logger'
 import { db } from '../../db/client'
-import { candles, dataFetchJobs, instruments } from '../../db/schema'
+import { candles, dataFetchJobs } from '../../db/schema'
 import { eq, and, sql, gte, lte } from 'drizzle-orm'
 import { fetchHistoricalCandles } from '../../adapters/zerodha/historical'
 import { getValidEnctoken } from '../../adapters/zerodha/auth'
-import { brokerEventBus } from '../broker/event-bus'
 import type { ZerodhaInterval } from '../broker/types'
 
-/** Max days per chunk for 1-minute data */
-const CHUNK_DAYS = 60
+/** Map Zerodha interval to DB candle_interval_enum */
+const INTERVAL_MAP: Record<ZerodhaInterval, string> = {
+  minute: '1m', '3minute': '3m', '5minute': '5m', '10minute': '10m',
+  '15minute': '15m', '30minute': '30m', '60minute': '1h', day: '1d',
+}
 
 export interface FetchJobParams {
   instrumentToken: number
   tradingsymbol: string
+  exchange: string
   from: Date
   to: Date
   interval?: ZerodhaInterval
   includeOI?: boolean
+  continuous?: boolean
 }
 
 export interface FetchJobResult {
@@ -42,14 +46,12 @@ export async function startFetchJob(params: FetchJobParams): Promise<FetchJobRes
   const [job] = await db.insert(dataFetchJobs).values({
     instrumentToken: params.instrumentToken,
     tradingsymbol: params.tradingsymbol,
-    exchange: 'NSE',
-    interval: '1m',
-    fromDate: params.from,
-    toDate: params.to,
+    exchange: params.exchange as any,
+    interval: INTERVAL_MAP[interval] as any,
+    fromDate: params.from.toISOString().split('T')[0],
+    toDate: params.to.toISOString().split('T')[0],
     status: 'running',
     startedAt: new Date(),
-    createdAt: new Date(),
-    updatedAt: new Date(),
   }).returning()
 
   const jobId = job.id
@@ -67,6 +69,7 @@ export async function startFetchJob(params: FetchJobParams): Promise<FetchJobRes
       from: params.from,
       to: params.to,
       includeOI: params.includeOI,
+      continuous: params.continuous,
       enctoken,
     })
 
@@ -112,9 +115,8 @@ export async function startFetchJob(params: FetchJobParams): Promise<FetchJobRes
     await db.update(dataFetchJobs)
       .set({
         status: 'completed',
-        candlesCount: totalStored,
+        fetchedCandles: totalStored,
         completedAt: new Date(),
-        updatedAt: new Date(),
       })
       .where(eq(dataFetchJobs.id, jobId))
 
@@ -127,7 +129,6 @@ export async function startFetchJob(params: FetchJobParams): Promise<FetchJobRes
       .set({
         status: 'failed',
         errorMessage: message,
-        updatedAt: new Date(),
       })
       .where(eq(dataFetchJobs.id, jobId))
   }
@@ -159,7 +160,7 @@ export async function detectGaps(
     .from(candles)
     .where(and(
       eq(candles.instrumentToken, instrumentToken),
-      eq(candles.interval, interval),
+      eq(candles.interval, interval as any),
       gte(candles.timestamp, from),
       lte(candles.timestamp, to),
     ))
@@ -207,7 +208,7 @@ export async function getDataCoverage(instrumentToken: number, interval: string 
     .from(candles)
     .where(and(
       eq(candles.instrumentToken, instrumentToken),
-      eq(candles.interval, interval),
+      eq(candles.interval, interval as any),
     ))
 
   const row = result[0]

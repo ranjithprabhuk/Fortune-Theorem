@@ -1,7 +1,8 @@
 import { Elysia, t } from 'elysia'
 import { db } from '../db/client'
 import { strategies, strategyVersions } from '../db/schema'
-import { eq, desc, ilike, and, inArray, sql } from 'drizzle-orm'
+import { eq, desc, ilike, and } from 'drizzle-orm'
+import { strategyOrchestrator } from '../engine/strategy/orchestrator'
 
 export const strategyRoutes = new Elysia({ prefix: '/api/strategies' })
 
@@ -171,19 +172,17 @@ export const strategyRoutes = new Elysia({ prefix: '/api/strategies' })
     return { success: true, data: rows }
   })
 
-  // Deploy strategy (change mode)
+  // Deploy strategy (paper or live)
   .post('/:id/deploy', async ({ params, body }) => {
     const id = Number(params.id)
-    const [strategy] = await db.select().from(strategies).where(eq(strategies.id, id))
-    if (!strategy) return { success: false, error: { code: 'NOT_FOUND', message: 'Strategy not found' } }
+    const mode = body.mode as 'paper' | 'live'
 
-    const [row] = await db.update(strategies).set({
-      currentMode: body.mode as any,
-      status: 'running',
-      isEnabled: true,
-      updatedAt: new Date(),
-    }).where(eq(strategies.id, id)).returning()
+    const result = await strategyOrchestrator.deployStrategy(id, mode)
+    if (!result.success) {
+      return { success: false, error: { code: 'DEPLOY_FAILED', message: result.error } }
+    }
 
+    const [row] = await db.select().from(strategies).where(eq(strategies.id, id))
     return { success: true, data: row }
   }, {
     body: t.Object({
@@ -194,12 +193,23 @@ export const strategyRoutes = new Elysia({ prefix: '/api/strategies' })
   // Stop strategy
   .post('/:id/stop', async ({ params }) => {
     const id = Number(params.id)
-    const [row] = await db.update(strategies).set({
-      status: 'stopped',
-      isEnabled: false,
-      updatedAt: new Date(),
-    }).where(eq(strategies.id, id)).returning()
 
+    const result = await strategyOrchestrator.stopStrategy(id)
+    if (!result.success) {
+      // Fallback: just update DB status even if orchestrator doesn't have it
+      await db.update(strategies).set({
+        status: 'stopped',
+        isEnabled: false,
+        updatedAt: new Date(),
+      }).where(eq(strategies.id, id))
+    }
+
+    const [row] = await db.select().from(strategies).where(eq(strategies.id, id))
     if (!row) return { success: false, error: { code: 'NOT_FOUND', message: 'Strategy not found' } }
     return { success: true, data: row }
+  })
+
+  // Get running strategies
+  .get('/running', () => {
+    return { success: true, data: strategyOrchestrator.getRunningStrategies() }
   })

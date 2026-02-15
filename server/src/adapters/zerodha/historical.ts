@@ -31,13 +31,14 @@ interface HistoricalFetchParams {
   from: Date
   to: Date
   includeOI?: boolean
+  continuous?: boolean
   enctoken: string
 }
 
 /** Format date for Zerodha historical API (YYYY-MM-DD+HH:MM:SS) */
 function formatDate(d: Date): string {
   const pad = (n: number) => n.toString().padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}+${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
 }
 
 /** Generate non-overlapping date chunks for large requests */
@@ -62,11 +63,12 @@ function chunkDateRange(from: Date, to: Date, maxDays: number): Array<{ from: Da
 async function fetchChunk(params: HistoricalFetchParams): Promise<Candle[]> {
   await historicalRateLimiter.acquire()
 
-  const { token, interval, from, to, includeOI, enctoken } = params
+  const { token, interval, from, to, includeOI, continuous, enctoken } = params
   const url = new URL(`${BASE_URL}/${token}/${interval}`)
   url.searchParams.set('from', formatDate(from))
   url.searchParams.set('to', formatDate(to))
   if (includeOI) url.searchParams.set('oi', '1')
+  if (continuous && interval === 'day') url.searchParams.set('continuous', '1')
 
   const res = await fetch(url.toString(), {
     headers: { Authorization: `enctoken ${enctoken}` },
@@ -76,6 +78,9 @@ async function fetchChunk(params: HistoricalFetchParams): Promise<Candle[]> {
     throw new Error('AUTH_EXPIRED')
   }
   if (!res.ok) {
+    const body = await res.text().catch(() => '')
+    log.error(`[Historical] ${res.status} — ${body.slice(0, 300)}`)
+    log.error(`[Historical] URL: ${url.toString()}`)
     throw new Error(`Historical data fetch failed (${res.status})`)
   }
 

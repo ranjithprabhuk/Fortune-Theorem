@@ -1,7 +1,7 @@
 import { Elysia, t } from 'elysia'
 import { db } from '../db/client'
 import { watchlists, watchlistItems } from '../db/schema'
-import { eq, desc, asc } from 'drizzle-orm'
+import { eq, asc } from 'drizzle-orm'
 
 export const watchlistRoutes = new Elysia({ prefix: '/api/watchlists' })
 

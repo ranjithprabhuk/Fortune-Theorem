@@ -1,4 +1,4 @@
-import type { Exchange, Instrument, Candle, Tick, Quote, CandleInterval, DepthLevel } from '@shared/types'
+import type { Exchange, Instrument, Candle, Tick, Quote } from '@shared/types'
 import type { OrderSide, OrderType, ProductType, OrderStatus } from '@shared/types'
 import type { BrokerError } from './errors'
 

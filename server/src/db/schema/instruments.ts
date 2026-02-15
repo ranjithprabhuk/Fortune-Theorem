@@ -1,10 +1,10 @@
-import { pgTable, serial, integer, varchar, text, boolean, numeric, date, timestamp, index, uniqueIndex } from 'drizzle-orm/pg-core'
+import { pgTable, serial, integer, bigint, varchar, boolean, numeric, date, timestamp, index, uniqueIndex } from 'drizzle-orm/pg-core'
 import { exchangeEnum, segmentEnum, instrumentTypeEnum } from './enums'
 
 export const instruments = pgTable('instruments', {
   id: serial('id').primaryKey(),
-  instrumentToken: integer('instrument_token').unique().notNull(),
-  exchangeToken: integer('exchange_token'),
+  instrumentToken: bigint('instrument_token', { mode: 'number' }).unique().notNull(),
+  exchangeToken: bigint('exchange_token', { mode: 'number' }),
   tradingsymbol: varchar('tradingsymbol', { length: 100 }).notNull(),
   name: varchar('name', { length: 200 }),
   exchange: exchangeEnum('exchange').notNull(),

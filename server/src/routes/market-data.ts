@@ -1,9 +1,12 @@
-import { Elysia, t } from 'elysia'
+import { Elysia } from 'elysia'
 import { db } from '../db/client'
 import { candles, instruments } from '../db/schema'
-import { eq, and, gte, lte, sql, like, or, desc } from 'drizzle-orm'
+import { eq, and, gte, lte, like, or, sql } from 'drizzle-orm'
 import { startFetchJob, detectGaps, getDataCoverage } from '../engine/data/fetch-engine'
+import { fetchInstrumentMaster } from '../adapters/zerodha/instruments'
+import { getValidEnctoken } from '../adapters/zerodha/auth'
 import { log } from '../utils/logger'
+import type { Exchange } from '@shared/types'
 
 export const marketDataRoutes = new Elysia({ prefix: '/api/market-data' })
 
@@ -15,7 +18,7 @@ export const marketDataRoutes = new Elysia({ prefix: '/api/market-data' })
 
     const conditions = [
       eq(candles.instrumentToken, token),
-      eq(candles.interval, params.interval),
+      eq(candles.interval, params.interval as any),
     ]
 
     if (from) conditions.push(gte(candles.timestamp, new Date(from)))
@@ -45,20 +48,26 @@ export const marketDataRoutes = new Elysia({ prefix: '/api/market-data' })
   // ─── Data Fetch Jobs ──────────────────────────────────────────
 
   .post('/fetch', async ({ body }) => {
-    const { instrumentToken, tradingsymbol, from, to, includeOI } = body as {
+    const { instrumentToken, tradingsymbol, exchange, from, to, interval, includeOI, continuous } = body as {
       instrumentToken: number
       tradingsymbol: string
+      exchange?: string
       from: string
       to: string
+      interval?: string
       includeOI?: boolean
+      continuous?: boolean
     }
 
     const result = await startFetchJob({
       instrumentToken,
       tradingsymbol,
+      exchange: exchange ?? 'NSE',
       from: new Date(from),
       to: new Date(to),
+      interval: (interval as any) ?? 'minute',
       includeOI,
+      continuous,
     })
 
     return { success: true, data: result }
@@ -84,6 +93,86 @@ export const marketDataRoutes = new Elysia({ prefix: '/api/market-data' })
     const interval = (query as any).interval ?? '1m'
     const coverage = await getDataCoverage(token, interval)
     return { success: true, data: coverage }
+  })
+
+  // ─── Instrument Sync ─────────────────────────────────────────
+
+  .post('/instruments/sync', async ({ body }) => {
+    const { exchanges } = body as { exchanges?: string[] }
+    const targetExchanges = (exchanges ?? ['NSE', 'NFO']) as Exchange[]
+
+    const enctoken = await getValidEnctoken()
+    if (!enctoken) {
+      return { success: false, error: 'Not authenticated with Zerodha. Please login first.' }
+    }
+
+    // Mark all instruments in target exchanges as inactive before sync
+    // so stale/delisted instruments get deactivated automatically
+    for (const ex of targetExchanges) {
+      await db.update(instruments)
+        .set({ isActive: false })
+        .where(eq(instruments.exchange, ex as any))
+    }
+
+    let totalSynced = 0
+    let totalFailed = 0
+    const errors: string[] = []
+
+    for (const exchange of targetExchanges) {
+      try {
+        const fetched = await fetchInstrumentMaster(exchange, enctoken)
+        log.info(`[InstrumentSync] Fetched ${fetched.length} instruments from CSV for ${exchange}`)
+
+        for (const inst of fetched) {
+          try {
+            await db.insert(instruments)
+              .values({
+                instrumentToken: inst.instrumentToken,
+                exchangeToken: inst.exchangeToken,
+                tradingsymbol: inst.tradingsymbol,
+                name: inst.name,
+                exchange: inst.exchange as any,
+                segment: inst.segment as any,
+                instrumentType: inst.instrumentType as any,
+                lotSize: inst.lotSize,
+                tickSize: inst.tickSize?.toString() ?? '0.05',
+                expiry: inst.expiry,
+                strike: inst.strike?.toString() ?? null,
+                isActive: true,
+              })
+              .onConflictDoUpdate({
+                target: [instruments.instrumentToken],
+                set: {
+                  tradingsymbol: sql`EXCLUDED.tradingsymbol`,
+                  name: sql`EXCLUDED.name`,
+                  exchange: sql`EXCLUDED.exchange`,
+                  segment: sql`EXCLUDED.segment`,
+                  instrumentType: sql`EXCLUDED.instrument_type`,
+                  lotSize: sql`EXCLUDED.lot_size`,
+                  tickSize: sql`EXCLUDED.tick_size`,
+                  expiry: sql`EXCLUDED.expiry`,
+                  strike: sql`EXCLUDED.strike`,
+                  isActive: sql`EXCLUDED.is_active`,
+                  updatedAt: sql`NOW()`,
+                },
+              })
+            totalSynced++
+          } catch {
+            totalFailed++
+          }
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : `Failed to fetch ${exchange}`
+        errors.push(msg)
+        log.error(`[InstrumentSync] ${exchange}: ${msg}`)
+      }
+    }
+
+    log.info(`[InstrumentSync] Done: ${totalSynced} synced, ${totalFailed} skipped`)
+    return {
+      success: true,
+      data: { synced: totalSynced, skipped: totalFailed, exchanges: targetExchanges, errors },
+    }
   })
 
   // ─── Instruments ──────────────────────────────────────────────

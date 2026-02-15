@@ -9,8 +9,8 @@
  */
 
 import { db } from '../../db/client'
-import { orders, trades, positions, portfolioSnapshots } from '../../db/schema'
-import { eq, and, gte, sql } from 'drizzle-orm'
+import { orders, positions } from '../../db/schema'
+import { eq, and, sql } from 'drizzle-orm'
 import { log } from '../../utils/logger'
 import type { OrderRequest, ITradingProvider, OrderResponse } from '../broker/types'
 

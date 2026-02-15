@@ -6,17 +6,8 @@ import { BrokerErrorCode } from '../../engine/broker/errors'
 
 const WS_URL = 'wss://ws.zerodha.com'
 const PING_INTERVAL = 5000
-const PONG_TIMEOUT = 5000
 const MAX_RECONNECT_ATTEMPTS = 20
 const MAX_SUBSCRIPTIONS = 3000
-
-/** Known index tokens that have shorter packet sizes */
-const INDEX_TOKENS = new Set([256265, 260105, 257801, 288009])
-
-interface SubscriptionEntry {
-  token: number
-  mode: TickMode
-}
 
 export class ZerodhaWebSocket {
   private ws: WebSocket | null = null
@@ -86,8 +77,8 @@ export class ZerodhaWebSocket {
         }
       }
 
-      this.ws.onerror = (event) => {
-        log.error('[ZerodhaWS] Error:', event)
+      this.ws.onerror = () => {
+        log.error('[ZerodhaWS] Error')
         if (!this.isConnected) reject(new Error('WebSocket connection failed'))
       }
     })
@@ -197,7 +188,6 @@ export class ZerodhaWebSocket {
     if (length < 8) return null
 
     const instrumentToken = view.getInt32(0)
-    const isIndex = INDEX_TOKENS.has(instrumentToken) || length === 28
 
     // LTP mode: 8 bytes
     if (length === 8) {

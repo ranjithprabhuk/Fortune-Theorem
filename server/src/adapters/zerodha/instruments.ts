@@ -1,7 +1,7 @@
 import { log } from '../../utils/logger'
 import type { Instrument, Exchange, Segment, InstrumentType } from '@shared/types'
 
-const INSTRUMENTS_URL = 'https://api.kite.trade/instruments'
+const INSTRUMENTS_CSV_URL = 'https://api.kite.trade/instruments'
 
 /** Known index underlyings */
 const INDEX_UNDERLYINGS = new Set(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY'])
@@ -28,29 +28,51 @@ interface RawCSVRow {
   exchange: string
 }
 
-/** Fetch and parse instrument master CSV for a given exchange */
-export async function fetchInstrumentMaster(exchange: Exchange, enctoken: string): Promise<Instrument[]> {
-  const url = `${INSTRUMENTS_URL}/${exchange}`
-  log.info(`[Instruments] Fetching instrument master: ${exchange}`)
+/** Cache for the full instrument CSV (fetched once per sync cycle) */
+let cachedCSV: { text: string; fetchedAt: number } | null = null
 
-  const res = await fetch(url, {
-    headers: { Authorization: `enctoken ${enctoken}` },
+/** Fetch all instruments CSV from Zerodha (requires enctoken). Results are cached for 5 min. */
+async function fetchAllInstrumentsCSV(enctoken: string): Promise<string> {
+  if (cachedCSV && Date.now() - cachedCSV.fetchedAt < 5 * 60 * 1000) {
+    log.info(`[Instruments] Using cached CSV (${((Date.now() - cachedCSV.fetchedAt) / 1000).toFixed(0)}s old)`)
+    return cachedCSV.text
+  }
+
+  log.info(`[Instruments] Fetching full CSV instrument master from api.kite.trade`)
+
+  const res = await fetch(INSTRUMENTS_CSV_URL, {
+    headers: {
+      Authorization: `enctoken ${enctoken}`,
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+      'Accept-Encoding': 'gzip, deflate',
+    },
   })
 
   if (!res.ok) {
-    throw new Error(`Failed to fetch instruments for ${exchange}: ${res.status}`)
+    const body = await res.text().catch(() => '')
+    log.error(`[Instruments] CSV fetch failed: ${res.status} — ${body.slice(0, 300)}`)
+    throw new Error(`Failed to fetch instruments CSV: ${res.status}`)
   }
 
-  const csvText = await res.text()
-  return parseInstrumentCSV(csvText, exchange)
+  const text = await res.text()
+  cachedCSV = { text, fetchedAt: Date.now() }
+  return text
+}
+
+/** Fetch and parse instrument master CSV for a given exchange (requires enctoken) */
+export async function fetchInstrumentMaster(exchange: Exchange, enctoken: string): Promise<Instrument[]> {
+  const csvText = await fetchAllInstrumentsCSV(enctoken)
+  const all = parseInstrumentCSV(csvText)
+  const filtered = all.filter(i => i.exchange === exchange)
+  log.info(`[Instruments] ${filtered.length} instruments for ${exchange} (${all.length} total parsed)`)
+  return filtered
 }
 
 /** Parse Zerodha instrument master CSV into Instrument objects */
-export function parseInstrumentCSV(csvText: string, exchange: Exchange): Instrument[] {
+export function parseInstrumentCSV(csvText: string): Instrument[] {
   const lines = csvText.trim().split('\n')
   if (lines.length < 2) return []
 
-  // Skip header row
   const instruments: Instrument[] = []
 
   for (let i = 1; i < lines.length; i++) {
@@ -64,7 +86,6 @@ export function parseInstrumentCSV(csvText: string, exchange: Exchange): Instrum
     }
   }
 
-  log.info(`[Instruments] Parsed ${instruments.length} instruments for ${exchange}`)
   return instruments
 }
 

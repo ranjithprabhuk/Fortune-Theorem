@@ -5,7 +5,6 @@ import type {
   HistoricalParams, InstrumentKey, LTPData, TickMode,
 } from '../../engine/broker/types'
 import type { BrokerError } from '../../engine/broker/errors'
-import { BrokerErrorCode } from '../../engine/broker/errors'
 import { zerodhaLogin, getValidEnctoken, invalidateEnctoken, getCredentialsFromSettings } from './auth'
 import { fetchInstrumentMaster } from './instruments'
 import { fetchHistoricalCandles } from './historical'
@@ -138,7 +137,7 @@ export class ZerodhaAdapter implements IMarketDataProvider {
     const enctoken = await this.getToken()
     this.ws = new ZerodhaWebSocket(this.userId, enctoken)
 
-    this.ws.onTick((ticks) => {
+    this.ws.onTick((_ticks) => {
       this.lastTickAt = new Date()
     })
 

@@ -1,4 +1,4 @@
-import type { IMarketDataProvider, ITradingProvider, ConnectionStatus } from './types'
+import type { IMarketDataProvider, ITradingProvider } from './types'
 import { brokerEventBus, type ConnectionEvent } from './event-bus'
 import { log } from '../../utils/logger'
 
@@ -107,8 +107,8 @@ export class BrokerConnectionManager {
     this.healthCheckInterval = setInterval(async () => {
       try {
         await this.getSystemStatus()
-      } catch (err) {
-        log.error('Health check failed:', err)
+      } catch (err: any) {
+        log.error(`Health check failed: ${err?.message ?? err}`)
       }
     }, intervalMs)
     // Run an initial check
