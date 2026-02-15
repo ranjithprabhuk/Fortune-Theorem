@@ -29,10 +29,14 @@ export default function Settings() {
 
   async function loadSettings() {
     try {
-      const res = await api.get<Array<{ key: string; value: string }>>('/settings')
-      const map: Record<string, string> = {}
-      for (const s of res.data ?? []) map[s.key] = s.value
-      setSettings(map)
+      const res = await api.get<Record<string, string>>('/settings')
+      if (res.data && typeof res.data === 'object') {
+        const map: Record<string, string> = {}
+        for (const [key, value] of Object.entries(res.data)) {
+          map[key] = typeof value === 'string' ? value : JSON.stringify(value)
+        }
+        setSettings(map)
+      }
     } catch {}
   }
 
