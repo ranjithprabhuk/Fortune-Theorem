@@ -4,12 +4,20 @@ import { db } from '../db/client'
 import { settings } from '../db/schema'
 import { eq } from 'drizzle-orm'
 
+// Keys that should never be sent to the frontend
+const SENSITIVE_KEYS = ['zerodha.password', 'zerodha.totp_secret', 'flattrade.api_secret']
+
 export const settingsRoutes = new Elysia({ prefix: '/api/settings' })
   .get('/', async () => {
     const rows = await db.select().from(settings)
     const result: Record<string, unknown> = {}
     for (const row of rows) {
-      result[row.key] = row.value
+      if (SENSITIVE_KEYS.includes(row.key)) {
+        // Send a boolean flag so the UI knows a value exists, but not the value itself
+        result[row.key] = row.value ? '••••••••' : ''
+      } else {
+        result[row.key] = row.value
+      }
     }
     return { success: true, data: result }
   })
@@ -18,6 +26,9 @@ export const settingsRoutes = new Elysia({ prefix: '/api/settings' })
     const [row] = await db.select().from(settings).where(eq(settings.key, params.key))
     if (!row) {
       return { success: false, error: { code: 'NOT_FOUND', message: `Setting "${params.key}" not found` } }
+    }
+    if (SENSITIVE_KEYS.includes(row.key)) {
+      return { success: true, data: { key: row.key, value: row.value ? '••••••••' : '' } }
     }
     return { success: true, data: { key: row.key, value: row.value } }
   })

@@ -59,6 +59,7 @@ async function loginStep2(userId: string, requestId: string, totpSecret: string)
   }
 
   const totpCode = generateTOTP(totpSecret)
+  log.debug(`[ZerodhaAuth] Generated TOTP code: ${totpCode.substring(0, 2)}****`)
 
   const body = new URLSearchParams({
     request_id: requestId,
@@ -69,32 +70,87 @@ async function loginStep2(userId: string, requestId: string, totpSecret: string)
 
   const res = await fetch(TWOFA_URL, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+      'X-Kite-Version': '3.0.0',
+    },
     body: body.toString(),
     redirect: 'manual', // Don't follow redirects, we need the Set-Cookie headers
   })
 
+  log.debug(`[ZerodhaAuth] 2FA response status: ${res.status} ${res.statusText}`)
+
   if (res.status === 403) throw new Error('Invalid TOTP code. Check TOTP secret and system clock.')
   if (res.status >= 500) throw new Error(`Zerodha server error during 2FA (${res.status})`)
 
-  // Extract enctoken from Set-Cookie headers
-  const cookies = res.headers.getSetCookie?.() ?? []
+  // Extract enctoken from Set-Cookie headers — try multiple methods
   let enctoken: string | null = null
 
+  // Method 1: getSetCookie() (standard Headers API)
+  const cookies = res.headers.getSetCookie?.() ?? []
+  log.debug(`[ZerodhaAuth] getSetCookie() returned ${cookies.length} cookies`)
   for (const cookie of cookies) {
-    if (cookie.startsWith('enctoken=')) {
-      const value = cookie.split(';')[0].replace('enctoken=', '')
-      enctoken = decodeURIComponent(value)
-      break
+    if (cookie.includes('enctoken=')) {
+      const match = cookie.match(/enctoken=([^;]+)/)
+      if (match) {
+        enctoken = decodeURIComponent(match[1])
+        break
+      }
     }
   }
 
-  // Fallback: try raw header if getSetCookie isn't available
+  // Method 2: raw set-cookie header (single string)
   if (!enctoken) {
     const rawCookie = res.headers.get('set-cookie') ?? ''
-    const match = rawCookie.match(/enctoken=([^;]+)/)
-    if (match) {
-      enctoken = decodeURIComponent(match[1])
+    if (rawCookie) {
+      log.debug(`[ZerodhaAuth] Raw set-cookie header length: ${rawCookie.length}`)
+      const match = rawCookie.match(/enctoken=([^;]+)/)
+      if (match) {
+        enctoken = decodeURIComponent(match[1])
+      }
+    }
+  }
+
+  // Method 3: iterate all headers looking for set-cookie
+  if (!enctoken) {
+    log.debug('[ZerodhaAuth] Trying headers.forEach() for set-cookie...')
+    const allHeaders: string[] = []
+    res.headers.forEach((value, key) => {
+      allHeaders.push(`${key}: ${value.substring(0, 80)}`)
+      if (key.toLowerCase() === 'set-cookie' && value.includes('enctoken=')) {
+        const match = value.match(/enctoken=([^;]+)/)
+        if (match) {
+          enctoken = decodeURIComponent(match[1])
+        }
+      }
+    })
+    log.debug(`[ZerodhaAuth] All response headers: ${allHeaders.join(' | ')}`)
+  }
+
+  // Method 4: if redirect response, try following it and checking the body
+  if (!enctoken && (res.status === 302 || res.status === 301 || res.status === 303)) {
+    log.debug('[ZerodhaAuth] Got redirect, checking Location header...')
+    const location = res.headers.get('location')
+    if (location) {
+      log.debug(`[ZerodhaAuth] Redirect location: ${location}`)
+    }
+  }
+
+  // Method 5: check response body for token info
+  if (!enctoken) {
+    try {
+      const text = await res.text()
+      log.debug(`[ZerodhaAuth] Response body (first 500 chars): ${text.substring(0, 500)}`)
+      // Some implementations return JSON with the token
+      if (text.includes('enctoken')) {
+        const match = text.match(/enctoken['":\s]+([A-Za-z0-9+/=]+)/)
+        if (match) {
+          enctoken = match[1]
+        }
+      }
+    } catch {
+      log.debug('[ZerodhaAuth] Could not read response body')
     }
   }
 
@@ -102,6 +158,7 @@ async function loginStep2(userId: string, requestId: string, totpSecret: string)
     throw new Error('Failed to extract enctoken from response cookies')
   }
 
+  log.debug(`[ZerodhaAuth] Extracted enctoken (length: ${enctoken.length})`)
   return enctoken
 }
 

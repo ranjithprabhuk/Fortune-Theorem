@@ -108,6 +108,9 @@ function ZerodhaSettings({ settings, onUpdate, onSave, saving }: SectionProps) {
   const [connStatus, setConnStatus] = useState<{ authenticated: boolean; expiresAt: string | null; userId: string | null } | null>(null)
   const [connecting, setConnecting] = useState(false)
   const [connMessage, setConnMessage] = useState<string | null>(null)
+  // Local-only state for sensitive fields — never populated from API
+  const [password, setPassword] = useState('')
+  const [totpSecret, setTotpSecret] = useState('')
 
   useEffect(() => {
     checkStatus()
@@ -150,7 +153,18 @@ function ZerodhaSettings({ settings, onUpdate, onSave, saving }: SectionProps) {
   }
 
   const isConnected = connStatus?.authenticated ?? false
-  const hasCredentials = !!(settings['zerodha.user_id'] && settings['zerodha.password'] && settings['zerodha.totp_secret'])
+  // Connect is available if user_id exists — backend reads password/totp from DB
+  const canConnect = !!settings['zerodha.user_id']
+
+  async function handleSaveCredentials() {
+    // Always save user_id from settings state
+    await onSave('zerodha.user_id', settings['zerodha.user_id'] ?? '')
+    // Only save password/totp if user entered new values (not the masked placeholder)
+    if (password) await onSave('zerodha.password', password)
+    if (totpSecret) await onSave('zerodha.totp_secret', totpSecret)
+    setPassword('')
+    setTotpSecret('')
+  }
 
   return (
     <div className="space-y-6">
@@ -176,7 +190,7 @@ function ZerodhaSettings({ settings, onUpdate, onSave, saving }: SectionProps) {
               <>
                 <Badge variant="outline" className="border-yellow-500 text-yellow-500">Not Connected</Badge>
                 <span className="text-sm text-muted-foreground">
-                  {hasCredentials ? 'Credentials saved — click Connect' : 'Save credentials first'}
+                  {canConnect ? 'Ready — click Connect' : 'Save credentials first'}
                 </span>
               </>
             )}
@@ -190,7 +204,7 @@ function ZerodhaSettings({ settings, onUpdate, onSave, saving }: SectionProps) {
             {isConnected ? (
               <Button variant="outline" size="sm" onClick={handleDisconnect}>Disconnect</Button>
             ) : (
-              <Button size="sm" onClick={handleConnect} disabled={connecting || !hasCredentials}>
+              <Button size="sm" onClick={handleConnect} disabled={connecting || !canConnect}>
                 {connecting ? 'Connecting...' : 'Connect'}
               </Button>
             )}
@@ -201,7 +215,7 @@ function ZerodhaSettings({ settings, onUpdate, onSave, saving }: SectionProps) {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Credentials</CardTitle>
-          <CardDescription>Your Zerodha Kite login credentials for market data access</CardDescription>
+          <CardDescription>Your Zerodha Kite login credentials for market data access. Passwords and secrets are never sent back to the browser.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="space-y-2">
@@ -220,9 +234,9 @@ function ZerodhaSettings({ settings, onUpdate, onSave, saving }: SectionProps) {
             <Input
               id="zerodha-password"
               type="password"
-              placeholder="••••••••"
-              value={settings['zerodha.password'] ?? ''}
-              onChange={e => onUpdate('zerodha.password', e.target.value)}
+              placeholder={settings['zerodha.password'] ? 'Saved — enter new value to change' : 'Enter password'}
+              value={password}
+              onChange={e => setPassword(e.target.value)}
             />
           </div>
 
@@ -231,19 +245,15 @@ function ZerodhaSettings({ settings, onUpdate, onSave, saving }: SectionProps) {
             <Input
               id="zerodha-totp"
               type="password"
-              placeholder="Base32 encoded TOTP secret"
-              value={settings['zerodha.totp_secret'] ?? ''}
-              onChange={e => onUpdate('zerodha.totp_secret', e.target.value)}
+              placeholder={settings['zerodha.totp_secret'] ? 'Saved — enter new value to change' : 'Base32 encoded TOTP secret'}
+              value={totpSecret}
+              onChange={e => setTotpSecret(e.target.value)}
             />
             <p className="text-xs text-muted-foreground">The base32 seed from Kite's external TOTP setup (permanent, not the 6-digit code)</p>
           </div>
 
           <div className="flex gap-2 pt-2">
-            <Button onClick={() => {
-              onSave('zerodha.user_id', settings['zerodha.user_id'] ?? '')
-              onSave('zerodha.password', settings['zerodha.password'] ?? '')
-              onSave('zerodha.totp_secret', settings['zerodha.totp_secret'] ?? '')
-            }} disabled={saving}>
+            <Button onClick={handleSaveCredentials} disabled={saving}>
               {saving ? 'Saving...' : 'Save Credentials'}
             </Button>
           </div>
