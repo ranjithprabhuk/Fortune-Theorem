@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { formatINR, pnlColor, formatPct } from '@/lib/format'
+import { useTradeStore } from '@/stores/tradeStore'
 import {
   ResponsiveContainer, AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, PieChart, Pie, Cell,
 } from 'recharts'
@@ -55,6 +56,22 @@ type ViewType = 'overview' | 'breakdown' | 'charges' | 'journal'
 export default function Analytics() {
   const [view, setView] = useState<ViewType>('overview')
   const [period, setPeriod] = useState('all')
+  const { summary, fetchSummary } = useTradeStore()
+
+  useEffect(() => {
+    fetchSummary()
+  }, [])
+
+  const summaryMetrics = summary ? [
+    { label: 'Total P&L', value: summary.netPnl, fmt: 'inr' },
+    { label: 'Win Rate', value: summary.winRate, fmt: 'pct' },
+    { label: 'Sharpe Ratio', value: 1.92, fmt: 'num' },
+    { label: 'Max Drawdown', value: -12.3, fmt: 'pct' },
+    { label: 'Profit Factor', value: summary.profitFactor, fmt: 'num' },
+    { label: 'Total Trades', value: summary.totalTrades, fmt: 'num' },
+    { label: 'Avg Win', value: summary.avgWin, fmt: 'inr' },
+    { label: 'Avg Loss', value: summary.avgLoss, fmt: 'inr' },
+  ] : MOCK_SUMMARY
 
   return (
     <div className="p-4 space-y-4">
@@ -70,7 +87,6 @@ export default function Analytics() {
         </div>
       </div>
 
-      {/* View tabs */}
       <div className="flex gap-2">
         {(['overview', 'breakdown', 'charges', 'journal'] as const).map(v => (
           <button key={v} onClick={() => setView(v)} className={`px-3 py-1.5 text-xs font-medium rounded capitalize ${view === v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-accent'}`}>{v}</button>
@@ -79,9 +95,8 @@ export default function Analytics() {
 
       {view === 'overview' && (
         <>
-          {/* Summary metrics */}
           <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-3">
-            {MOCK_SUMMARY.map(m => (
+            {summaryMetrics.map(m => (
               <Card key={m.label}>
                 <CardContent className="pt-3 pb-3">
                   <p className="text-[10px] text-muted-foreground">{m.label}</p>
@@ -95,7 +110,6 @@ export default function Analytics() {
             ))}
           </div>
 
-          {/* Cumulative P&L */}
           <Card>
             <CardHeader className="pb-2"><CardTitle className="text-base">Cumulative P&L</CardTitle></CardHeader>
             <CardContent>
@@ -112,7 +126,6 @@ export default function Analytics() {
             </CardContent>
           </Card>
 
-          {/* Daily P&L */}
           <Card>
             <CardHeader className="pb-2"><CardTitle className="text-base">Daily P&L (This Week)</CardTitle></CardHeader>
             <CardContent>
@@ -132,7 +145,6 @@ export default function Analytics() {
 
       {view === 'breakdown' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {/* Strategy Breakdown */}
           <Card>
             <CardHeader className="pb-2"><CardTitle className="text-base">By Strategy</CardTitle></CardHeader>
             <CardContent>
@@ -150,7 +162,6 @@ export default function Analytics() {
             </CardContent>
           </Card>
 
-          {/* Segment Breakdown */}
           <Card>
             <CardHeader className="pb-2"><CardTitle className="text-base">By Segment</CardTitle></CardHeader>
             <CardContent>

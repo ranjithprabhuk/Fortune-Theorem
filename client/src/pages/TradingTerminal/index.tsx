@@ -4,6 +4,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
 import { formatINR, pnlColor } from '@/lib/format'
+import { useTradeStore } from '@/stores/tradeStore'
+import { api } from '@/services/api'
 
 const MOCK_DEPTH = {
   bids: [
@@ -18,11 +20,6 @@ const MOCK_DEPTH = {
   ],
 }
 
-const MOCK_POSITIONS = [
-  { symbol: 'NIFTY24FEB FUT', side: 'LONG', qty: 50, avgPrice: 22380, ltp: 22485, pnl: 5250 },
-  { symbol: 'BANKNIFTY24FEB 48000CE', side: 'SHORT', qty: 25, avgPrice: 450, ltp: 380, pnl: 1750 },
-]
-
 export default function TradingTerminal() {
   const [mode, setMode] = useState<'LIVE' | 'PAPER'>('PAPER')
   const [side, setSide] = useState<'BUY' | 'SELL'>('BUY')
@@ -31,14 +28,51 @@ export default function TradingTerminal() {
   const [qty, setQty] = useState('50')
   const [price, setPrice] = useState('')
   const [instrument] = useState('NIFTY24FEB FUT')
+  const [submitting, setSubmitting] = useState(false)
+  const [lastStatus, setLastStatus] = useState<string | null>(null)
+  const { positions, fetchPositions, closePosition } = useTradeStore()
 
   const totalBidQty = MOCK_DEPTH.bids.reduce((s, b) => s + b.qty, 0)
   const totalAskQty = MOCK_DEPTH.asks.reduce((s, a) => s + a.qty, 0)
   const maxQty = Math.max(...MOCK_DEPTH.bids.map(b => b.qty), ...MOCK_DEPTH.asks.map(a => a.qty))
 
+  const displayPositions = positions.length > 0 ? positions.map(p => ({
+    symbol: p.tradingsymbol,
+    side: p.side === 'BUY' ? 'LONG' : 'SHORT',
+    qty: p.quantity,
+    avgPrice: parseFloat(p.averageEntryPrice),
+    ltp: parseFloat(p.currentPrice ?? p.averageEntryPrice),
+    pnl: parseFloat(p.unrealizedPnl ?? '0'),
+    id: p.id,
+  })) : [
+    { symbol: 'NIFTY24FEB FUT', side: 'LONG', qty: 50, avgPrice: 22380, ltp: 22485, pnl: 5250, id: 0 },
+    { symbol: 'BANKNIFTY24FEB 48000CE', side: 'SHORT', qty: 25, avgPrice: 450, ltp: 380, pnl: 1750, id: 0 },
+  ]
+
+  async function handlePlaceOrder() {
+    setSubmitting(true)
+    setLastStatus(null)
+    try {
+      const endpoint = mode === 'PAPER' ? '/paper-trading/order' : '/live-trading/order'
+      const res = await api.post<unknown>(endpoint, {
+        exchange: 'NFO',
+        tradingsymbol: instrument,
+        side,
+        orderType,
+        productType: product,
+        quantity: parseInt(qty || '0'),
+        price: orderType !== 'MARKET' ? parseFloat(price || '0') : undefined,
+      })
+      setLastStatus(res.success ? 'Order placed successfully' : `Error: ${res.error?.message}`)
+      fetchPositions({ mode: mode.toLowerCase() })
+    } catch {
+      setLastStatus('Failed to place order')
+    }
+    setSubmitting(false)
+  }
+
   return (
     <div className={`h-full flex flex-col border-t-2 ${mode === 'LIVE' ? 'border-green-500' : 'border-blue-500'}`}>
-      {/* Top bar */}
       <div className="h-10 border-b border-border flex items-center gap-3 px-3">
         <div className="flex gap-1">
           <button onClick={() => setMode('PAPER')} className={`px-2 py-1 text-xs rounded ${mode === 'PAPER' ? 'bg-blue-500 text-white' : 'text-muted-foreground'}`}>PAPER</button>
@@ -56,7 +90,6 @@ export default function TradingTerminal() {
       </div>
 
       <div className="flex-1 flex">
-        {/* Chart area */}
         <div className="flex-1 bg-accent/10 flex items-center justify-center">
           <div className="text-center">
             <p className="text-muted-foreground text-sm">Live candlestick chart</p>
@@ -69,9 +102,7 @@ export default function TradingTerminal() {
           </div>
         </div>
 
-        {/* Order entry + depth */}
         <div className="w-80 border-l border-border flex flex-col">
-          {/* Order entry */}
           <div className="p-3 space-y-3 border-b border-border">
             <div className="flex gap-2">
               <Button onClick={() => setSide('BUY')} className={`flex-1 h-9 text-sm font-bold ${side === 'BUY' ? 'bg-green-500 hover:bg-green-600 text-white' : 'bg-zinc-800 text-muted-foreground'}`}>BUY</Button>
@@ -109,16 +140,22 @@ export default function TradingTerminal() {
               Est. margin: ₹{formatINR(parseInt(qty || '0') * 22485 * 0.12)}
             </div>
 
-            <Button className={`w-full h-9 text-sm font-bold ${side === 'BUY' ? 'bg-green-500 hover:bg-green-600' : 'bg-red-500 hover:bg-red-600'}`}>
-              {side} {qty} {instrument} @ {orderType === 'MARKET' ? 'MKT' : price || '—'}
+            {lastStatus && (
+              <p className={`text-[10px] ${lastStatus.startsWith('Error') || lastStatus.startsWith('Failed') ? 'text-red-500' : 'text-green-500'}`}>{lastStatus}</p>
+            )}
+
+            <Button
+              className={`w-full h-9 text-sm font-bold ${side === 'BUY' ? 'bg-green-500 hover:bg-green-600' : 'bg-red-500 hover:bg-red-600'}`}
+              onClick={handlePlaceOrder}
+              disabled={submitting}
+            >
+              {submitting ? 'Placing...' : `${side} ${qty} ${instrument} @ ${orderType === 'MARKET' ? 'MKT' : price || '—'}`}
             </Button>
           </div>
 
-          {/* Market depth */}
           <div className="flex-1 p-2 overflow-y-auto">
             <p className="text-[10px] font-medium text-muted-foreground mb-1">Market Depth</p>
             <div className="space-y-0.5">
-              {/* Asks (reversed) */}
               {[...MOCK_DEPTH.asks].reverse().map((a, i) => (
                 <div key={`a${i}`} className="flex items-center text-[10px] h-5 relative">
                   <div className="absolute inset-0 bg-red-500/10 rounded-sm" style={{ width: `${(a.qty / maxQty) * 100}%`, right: 0, left: 'auto' }} />
@@ -132,7 +169,6 @@ export default function TradingTerminal() {
                 Spread: {(MOCK_DEPTH.asks[0].price - MOCK_DEPTH.bids[0].price).toFixed(2)}
               </div>
               <Separator className="my-1" />
-              {/* Bids */}
               {MOCK_DEPTH.bids.map((b, i) => (
                 <div key={`b${i}`} className="flex items-center text-[10px] h-5 relative">
                   <div className="absolute inset-0 bg-green-500/10 rounded-sm" style={{ width: `${(b.qty / maxQty) * 100}%` }} />
@@ -150,28 +186,29 @@ export default function TradingTerminal() {
         </div>
       </div>
 
-      {/* Bottom: Positions */}
       <div className="h-32 border-t border-border overflow-y-auto">
         <div className="flex items-center justify-between px-3 py-1 border-b border-border/50">
           <span className="text-xs font-medium">Open Positions</span>
           <div className="flex items-center gap-3">
-            <span className={`text-xs font-bold ${pnlColor(MOCK_POSITIONS.reduce((s, p) => s + p.pnl, 0))}`}>
-              Total P&L: +₹{formatINR(MOCK_POSITIONS.reduce((s, p) => s + p.pnl, 0))}
+            <span className={`text-xs font-bold ${pnlColor(displayPositions.reduce((s, p) => s + p.pnl, 0))}`}>
+              Total P&L: {displayPositions.reduce((s, p) => s + p.pnl, 0) >= 0 ? '+' : ''}₹{formatINR(displayPositions.reduce((s, p) => s + p.pnl, 0))}
             </span>
             <Button variant="destructive" size="sm" className="h-6 text-[10px]">Close All</Button>
           </div>
         </div>
         <table className="w-full text-xs">
           <tbody>
-            {MOCK_POSITIONS.map(p => (
+            {displayPositions.map(p => (
               <tr key={p.symbol} className="border-b border-border/30">
                 <td className="py-1 px-3 font-medium">{p.symbol}</td>
                 <td className={`py-1 px-2 ${p.side === 'LONG' ? 'text-green-500' : 'text-red-500'}`}>{p.side}</td>
                 <td className="py-1 px-2">{p.qty}</td>
                 <td className="py-1 px-2 text-muted-foreground">₹{formatINR(p.avgPrice)}</td>
                 <td className="py-1 px-2">₹{formatINR(p.ltp)}</td>
-                <td className={`py-1 px-2 font-medium ${pnlColor(p.pnl)}`}>+₹{formatINR(p.pnl)}</td>
-                <td className="py-1 px-2"><Button variant="outline" size="sm" className="h-5 text-[9px] px-1.5">Close</Button></td>
+                <td className={`py-1 px-2 font-medium ${pnlColor(p.pnl)}`}>{p.pnl >= 0 ? '+' : ''}₹{formatINR(p.pnl)}</td>
+                <td className="py-1 px-2">
+                  <Button variant="outline" size="sm" className="h-5 text-[9px] px-1.5" onClick={() => p.id && closePosition(p.id)}>Close</Button>
+                </td>
               </tr>
             ))}
           </tbody>

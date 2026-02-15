@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
 import { pnlColor, formatPct } from '@/lib/format'
+import { useWatchlistStore } from '@/stores/watchlistStore'
 
 const MOCK_WATCHLIST = [
   { symbol: 'RELIANCE', ltp: 2485.30, change: 25.50, changePct: 1.04, volume: 1245000, segment: 'EQ' },
@@ -36,14 +37,69 @@ type ViewType = 'watchlist' | 'chart' | 'optionchain' | 'screener'
 export default function MarketData() {
   const [view, setView] = useState<ViewType>('watchlist')
   const [search, setSearch] = useState('')
+  const [newWatchlistName, setNewWatchlistName] = useState('')
+  const { watchlists, items, fetchAll, fetchItems, create: createWatchlist, removeItem } = useWatchlistStore()
+  const [activeWatchlistId, setActiveWatchlistId] = useState<number | null>(null)
+
+  useEffect(() => {
+    fetchAll()
+  }, [])
+
+  useEffect(() => {
+    if (watchlists.length > 0 && !activeWatchlistId) {
+      setActiveWatchlistId(watchlists[0].id)
+    }
+  }, [watchlists])
+
+  useEffect(() => {
+    if (activeWatchlistId) fetchItems(activeWatchlistId)
+  }, [activeWatchlistId])
+
+  const activeItems = activeWatchlistId ? (items[activeWatchlistId] ?? []) : []
+
+  async function handleCreateWatchlist() {
+    if (!newWatchlistName.trim()) return
+    const wl = await createWatchlist(newWatchlistName.trim())
+    if (wl) {
+      setActiveWatchlistId(wl.id)
+      setNewWatchlistName('')
+    }
+  }
 
   return (
     <div className="flex h-full">
-      {/* Left: Watchlist */}
       <div className="w-72 border-r border-border flex-shrink-0 flex flex-col">
         <div className="p-2 border-b border-border">
           <Input placeholder="Search instruments..." className="h-8 text-xs" value={search} onChange={e => setSearch(e.target.value)} />
         </div>
+
+        {/* Watchlist tabs */}
+        {watchlists.length > 0 && (
+          <div className="p-2 border-b border-border flex gap-1 overflow-x-auto">
+            {watchlists.map(wl => (
+              <Badge
+                key={wl.id}
+                variant="outline"
+                className={`text-[10px] cursor-pointer whitespace-nowrap ${activeWatchlistId === wl.id ? 'bg-primary text-primary-foreground' : ''}`}
+                onClick={() => setActiveWatchlistId(wl.id)}
+              >
+                {wl.name}
+              </Badge>
+            ))}
+          </div>
+        )}
+
+        <div className="p-2 border-b border-border flex gap-1">
+          <Input
+            placeholder="New watchlist..."
+            className="h-7 text-xs flex-1"
+            value={newWatchlistName}
+            onChange={e => setNewWatchlistName(e.target.value)}
+            onKeyDown={e => e.key === 'Enter' && handleCreateWatchlist()}
+          />
+          <Button variant="outline" size="sm" className="h-7 text-xs" onClick={handleCreateWatchlist}>+</Button>
+        </div>
+
         <div className="p-2 border-b border-border flex gap-1">
           <Badge variant="outline" className="text-[10px] cursor-pointer">All</Badge>
           <Badge variant="outline" className="text-[10px] cursor-pointer">EQ</Badge>
@@ -51,7 +107,21 @@ export default function MarketData() {
           <Badge variant="outline" className="text-[10px] cursor-pointer">OPT</Badge>
         </div>
         <div className="flex-1 overflow-y-auto">
-          {MOCK_WATCHLIST.filter(w => !search || w.symbol.toLowerCase().includes(search.toLowerCase())).map(w => (
+          {/* Show watchlist items if available, else mock data */}
+          {activeItems.length > 0 ? activeItems.map(item => (
+            <div key={item.id} className="flex items-center justify-between px-3 py-2 hover:bg-accent/50 cursor-pointer border-b border-border/30 group">
+              <div>
+                <p className="text-xs font-medium">{item.tradingsymbol}</p>
+                <p className="text-[10px] text-muted-foreground">{item.exchange}</p>
+              </div>
+              <button
+                className="text-[10px] text-red-500 opacity-0 group-hover:opacity-100"
+                onClick={() => activeWatchlistId && removeItem(activeWatchlistId, item.id)}
+              >
+                Remove
+              </button>
+            </div>
+          )) : MOCK_WATCHLIST.filter(w => !search || w.symbol.toLowerCase().includes(search.toLowerCase())).map(w => (
             <div key={w.symbol} className="flex items-center justify-between px-3 py-2 hover:bg-accent/50 cursor-pointer border-b border-border/30">
               <div>
                 <p className="text-xs font-medium">{w.symbol}</p>
@@ -66,7 +136,6 @@ export default function MarketData() {
         </div>
       </div>
 
-      {/* Right: Content */}
       <div className="flex-1 flex flex-col">
         <div className="h-10 border-b border-border flex items-center gap-2 px-3">
           {(['watchlist', 'chart', 'optionchain', 'screener'] as const).map(v => (

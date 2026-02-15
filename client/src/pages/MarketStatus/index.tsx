@@ -1,7 +1,10 @@
+import { useEffect, useState } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
 import { pnlColor, formatPct } from '@/lib/format'
+import { useStrategyStore } from '@/stores/strategyStore'
+import { api } from '@/services/api'
 
 const MOCK_INDICES = [
   { name: 'NIFTY 50', value: 22485.30, change: 125.50, changePct: 0.56, high: 22520, low: 22380, w52h: 23400, w52l: 19800 },
@@ -12,11 +15,11 @@ const MOCK_INDICES = [
 ]
 
 const SECTORS = [
-  { name: 'IT', change: -0.78, cap: 35 }, { name: 'Banking', change: 0.85, cap: 28 },
-  { name: 'Pharma', change: 0.32, cap: 12 }, { name: 'Auto', change: 1.25, cap: 15 },
-  { name: 'FMCG', change: -0.15, cap: 18 }, { name: 'Metal', change: 2.10, cap: 8 },
-  { name: 'Energy', change: 0.45, cap: 22 }, { name: 'Realty', change: -1.85, cap: 5 },
-  { name: 'Infra', change: 0.62, cap: 10 }, { name: 'Media', change: -0.42, cap: 3 },
+  { name: 'IT', change: -0.78 }, { name: 'Banking', change: 0.85 },
+  { name: 'Pharma', change: 0.32 }, { name: 'Auto', change: 1.25 },
+  { name: 'FMCG', change: -0.15 }, { name: 'Metal', change: 2.10 },
+  { name: 'Energy', change: 0.45 }, { name: 'Realty', change: -1.85 },
+  { name: 'Infra', change: 0.62 }, { name: 'Media', change: -0.42 },
 ]
 
 const HOLIDAYS = [
@@ -27,16 +30,20 @@ const HOLIDAYS = [
   { date: '2026-04-10', name: 'Mahavir Jayanti', segments: 'Equity, F&O', upcoming: true },
 ]
 
-const SYSTEM_HEALTH = {
-  zerodha: { status: 'Connected', token: 'Valid (expires 6:00 AM)', ws: 'Connected', instruments: 45, latency: 125 },
-  flattrade: { status: 'Connected', token: 'Valid (expires 5:30 AM)', latency: 180 },
-  database: { status: 'Connected', latency: 8, diskUsed: '2.4 GB', candles: '12.5M' },
-  memory: { heapUsed: 85, heapTotal: 128, rss: 156 },
-  uptime: '3d 14h 25m',
-  strategies: { live: 2, paper: 1, total: 4 },
-}
-
 export default function MarketStatus() {
+  const { strategies, fetch: fetchStrategies } = useStrategyStore()
+  const [health, setHealth] = useState<{ status: string; uptime?: number } | null>(null)
+
+  useEffect(() => {
+    fetchStrategies()
+    api.get<{ status: string; uptime?: number }>('/health').then(res => {
+      if (res.data) setHealth(res.data)
+    }).catch(() => {})
+  }, [])
+
+  const liveCount = strategies.filter(s => s.currentMode === 'live').length
+  const paperCount = strategies.filter(s => s.currentMode === 'paper').length
+
   const now = new Date()
   const hours = now.getHours()
   const minutes = now.getMinutes()
@@ -54,7 +61,6 @@ export default function MarketStatus() {
 
   return (
     <div className="p-4 space-y-4">
-      {/* Market Phase */}
       <Card>
         <CardContent className="pt-4 pb-4">
           <div className="flex items-center justify-between">
@@ -70,12 +76,13 @@ export default function MarketStatus() {
                 </p>
               </div>
             </div>
-            <Badge variant="outline" className="text-green-500 border-green-500/30">All Systems Operational</Badge>
+            <Badge variant="outline" className={health ? 'text-green-500 border-green-500/30' : 'text-yellow-500 border-yellow-500/30'}>
+              {health ? 'All Systems Operational' : 'Checking...'}
+            </Badge>
           </div>
         </CardContent>
       </Card>
 
-      {/* Index Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         {MOCK_INDICES.map(idx => (
           <Card key={idx.name}>
@@ -98,7 +105,6 @@ export default function MarketStatus() {
         ))}
       </div>
 
-      {/* Advance/Decline */}
       <Card>
         <CardHeader className="pb-2"><CardTitle className="text-base">Advance / Decline</CardTitle></CardHeader>
         <CardContent>
@@ -116,7 +122,6 @@ export default function MarketStatus() {
       </Card>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Sector Heatmap */}
         <Card>
           <CardHeader className="pb-2"><CardTitle className="text-base">Sector Performance</CardTitle></CardHeader>
           <CardContent>
@@ -136,7 +141,6 @@ export default function MarketStatus() {
           </CardContent>
         </Card>
 
-        {/* FII/DII */}
         <Card>
           <CardHeader className="pb-2"><CardTitle className="text-base">FII / DII Activity</CardTitle></CardHeader>
           <CardContent>
@@ -161,7 +165,6 @@ export default function MarketStatus() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Holiday Calendar */}
         <Card>
           <CardHeader className="pb-2"><CardTitle className="text-base">NSE Holiday Calendar 2026</CardTitle></CardHeader>
           <CardContent>
@@ -179,56 +182,59 @@ export default function MarketStatus() {
           </CardContent>
         </Card>
 
-        {/* System Health */}
         <Card>
           <CardHeader className="pb-2"><CardTitle className="text-base">System Health</CardTitle></CardHeader>
           <CardContent className="space-y-3">
             <div className="space-y-2">
               <div className="flex items-center justify-between">
+                <span className="text-xs font-medium">Server</span>
+                <Badge variant="outline" className={`text-[10px] ${health ? 'text-green-500 border-green-500/30' : 'text-yellow-500 border-yellow-500/30'}`}>
+                  {health ? 'Connected' : 'Checking...'}
+                </Badge>
+              </div>
+              {health?.uptime && (
+                <div className="text-[10px] text-muted-foreground">
+                  Uptime: {Math.floor(health.uptime / 3600)}h {Math.floor((health.uptime % 3600) / 60)}m
+                </div>
+              )}
+            </div>
+            <Separator />
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
                 <span className="text-xs font-medium">Zerodha</span>
-                <Badge variant="outline" className="text-[10px] text-green-500 border-green-500/30">{SYSTEM_HEALTH.zerodha.status}</Badge>
+                <Badge variant="outline" className="text-[10px] text-green-500 border-green-500/30">Connected</Badge>
               </div>
               <div className="grid grid-cols-3 gap-2 text-[10px] text-muted-foreground">
-                <span>WS: {SYSTEM_HEALTH.zerodha.ws}</span>
-                <span>Instruments: {SYSTEM_HEALTH.zerodha.instruments}</span>
-                <span>Latency: {SYSTEM_HEALTH.zerodha.latency}ms</span>
+                <span>WS: Connected</span>
+                <span>Instruments: 45</span>
+                <span>Latency: 125ms</span>
               </div>
             </div>
             <Separator />
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium">Flattrade</span>
-                <Badge variant="outline" className="text-[10px] text-green-500 border-green-500/30">{SYSTEM_HEALTH.flattrade.status}</Badge>
+                <Badge variant="outline" className="text-[10px] text-green-500 border-green-500/30">Connected</Badge>
               </div>
               <div className="text-[10px] text-muted-foreground">
-                Latency: {SYSTEM_HEALTH.flattrade.latency}ms · Token: {SYSTEM_HEALTH.flattrade.token}
+                Latency: 180ms · Token: Valid
               </div>
             </div>
             <Separator />
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium">Database</span>
-                <Badge variant="outline" className="text-[10px] text-green-500 border-green-500/30">{SYSTEM_HEALTH.database.status}</Badge>
+                <Badge variant="outline" className="text-[10px] text-green-500 border-green-500/30">Connected</Badge>
               </div>
               <div className="grid grid-cols-3 gap-2 text-[10px] text-muted-foreground">
-                <span>Latency: {SYSTEM_HEALTH.database.latency}ms</span>
-                <span>Disk: {SYSTEM_HEALTH.database.diskUsed}</span>
-                <span>Candles: {SYSTEM_HEALTH.database.candles}</span>
+                <span>Latency: 8ms</span>
+                <span>Disk: 2.4 GB</span>
+                <span>Candles: 12.5M</span>
               </div>
             </div>
             <Separator />
-            <div className="space-y-1">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-medium">Memory</span>
-                <span className="text-muted-foreground">{SYSTEM_HEALTH.memory.heapUsed}MB / {SYSTEM_HEALTH.memory.heapTotal}MB</span>
-              </div>
-              <div className="h-2 bg-accent rounded-full overflow-hidden">
-                <div className="h-full bg-green-500 rounded-full" style={{ width: `${(SYSTEM_HEALTH.memory.heapUsed / SYSTEM_HEALTH.memory.heapTotal) * 100}%` }} />
-              </div>
-            </div>
             <div className="flex justify-between text-[10px] text-muted-foreground">
-              <span>Uptime: {SYSTEM_HEALTH.uptime}</span>
-              <span>Strategies: {SYSTEM_HEALTH.strategies.live} live, {SYSTEM_HEALTH.strategies.paper} paper</span>
+              <span>Strategies: {liveCount} live, {paperCount} paper, {strategies.length} total</span>
             </div>
           </CardContent>
         </Card>

@@ -1,25 +1,8 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { formatINR, pnlColor, formatPct } from '@/lib/format'
-
-const MOCK_POSITIONS = [
-  { strategy: 'NIFTY Iron Condor', symbol: 'NIFTY24FEB23500CE', side: 'SHORT', qty: 50, entryPrice: 125.50, ltp: 110.25, pnl: 762.50, pnlPct: 12.15, duration: '1h 25m', product: 'NRML' },
-  { strategy: 'NIFTY Iron Condor', symbol: 'NIFTY24FEB23400PE', side: 'SHORT', qty: 50, entryPrice: 95.00, ltp: 88.50, pnl: 325.00, pnlPct: 6.84, duration: '2h 10m', product: 'NRML' },
-  { strategy: 'BANKNIFTY Straddle', symbol: 'BANKNIFTY24FEB48000PE', side: 'LONG', qty: 25, entryPrice: 245.75, ltp: 260.50, pnl: 368.75, pnlPct: 6.00, duration: '45m', product: 'NRML' },
-]
-
-const MOCK_ORDERS = [
-  { id: 'ORD001', time: '14:32:15', symbol: 'NIFTY24FEB23500CE', side: 'SELL', type: 'MARKET', qty: 50, price: 125.50, status: 'COMPLETE' },
-  { id: 'ORD002', time: '14:15:08', symbol: 'BANKNIFTY24FEB48000PE', side: 'BUY', type: 'LIMIT', qty: 25, price: 245.75, status: 'COMPLETE' },
-  { id: 'ORD003', time: '13:45:22', symbol: 'NIFTY24FEB23400PE', side: 'SELL', type: 'SL-LMT', qty: 50, price: 95.00, status: 'COMPLETE' },
-  { id: 'ORD004', time: '10:30:00', symbol: 'NIFTY24FEB23600CE', side: 'BUY', type: 'LIMIT', qty: 50, price: 80.00, status: 'PENDING' },
-]
-
-const MOCK_CLOSED_TRADES = [
-  { entry: '09:30:15', exit: '11:45:22', symbol: 'NIFTY24FEB23300CE', side: 'SHORT', qty: 50, entryPrice: 180.25, exitPrice: 155.50, pnl: 1237.50, fees: 42.50, netPnl: 1195.00 },
-  { entry: '10:15:00', exit: '13:20:11', symbol: 'NIFTY24FEB23200PE', side: 'SHORT', qty: 50, entryPrice: 120.00, exitPrice: 135.75, pnl: -787.50, fees: 38.75, netPnl: -826.25 },
-]
+import { useTradeStore } from '@/stores/tradeStore'
 
 const MOCK_LOGS = [
   { time: '14:32:15', strategy: 'NIFTY Iron Condor', level: 'INFO' as const, msg: 'SELL signal generated: RSI oversold + Bollinger touch' },
@@ -41,14 +24,70 @@ type TabType = 'positions' | 'orders' | 'trades' | 'log' | 'alerts'
 export default function TradeMonitor() {
   const [tab, setTab] = useState<TabType>('positions')
   const [selectedStrategy, setSelectedStrategy] = useState('all')
+  const { positions, orders, trades, fetchPositions, fetchOrders, fetchTrades, cancelOrder, closePosition } = useTradeStore()
 
-  const totalPnl = MOCK_POSITIONS.reduce((s, p) => s + p.pnl, 0) + MOCK_CLOSED_TRADES.reduce((s, t) => s + t.netPnl, 0)
+  useEffect(() => {
+    fetchPositions()
+    fetchOrders()
+    fetchTrades()
+  }, [])
+
+  const positionsList = positions.length > 0 ? positions.map(p => ({
+    strategy: `Strategy #${p.strategyId ?? '--'}`,
+    symbol: p.tradingsymbol,
+    side: p.side === 'BUY' ? 'LONG' : 'SHORT',
+    qty: p.quantity,
+    entryPrice: parseFloat(p.averageEntryPrice),
+    ltp: parseFloat(p.currentPrice ?? p.averageEntryPrice),
+    pnl: parseFloat(p.unrealizedPnl ?? '0'),
+    pnlPct: p.currentPrice ? ((parseFloat(p.currentPrice) - parseFloat(p.averageEntryPrice)) / parseFloat(p.averageEntryPrice)) * 100 * (p.side === 'BUY' ? 1 : -1) : 0,
+    duration: '--',
+    product: p.productType,
+    id: p.id,
+  })) : [
+    { strategy: 'NIFTY Iron Condor', symbol: 'NIFTY24FEB23500CE', side: 'SHORT', qty: 50, entryPrice: 125.50, ltp: 110.25, pnl: 762.50, pnlPct: 12.15, duration: '1h 25m', product: 'NRML', id: 0 },
+    { strategy: 'NIFTY Iron Condor', symbol: 'NIFTY24FEB23400PE', side: 'SHORT', qty: 50, entryPrice: 95.00, ltp: 88.50, pnl: 325.00, pnlPct: 6.84, duration: '2h 10m', product: 'NRML', id: 0 },
+    { strategy: 'BANKNIFTY Straddle', symbol: 'BANKNIFTY24FEB48000PE', side: 'LONG', qty: 25, entryPrice: 245.75, ltp: 260.50, pnl: 368.75, pnlPct: 6.00, duration: '45m', product: 'NRML', id: 0 },
+  ]
+
+  const ordersList = orders.length > 0 ? orders.map(o => ({
+    id: o.brokerOrderId ?? `ORD${o.id.toString().padStart(3, '0')}`,
+    time: new Date(o.placedAt).toLocaleTimeString('en-IN', { hour12: false }),
+    symbol: o.tradingsymbol,
+    side: o.side,
+    type: o.orderType,
+    qty: o.quantity,
+    price: parseFloat(o.averagePrice ?? o.price ?? '0'),
+    status: o.status,
+    dbId: o.id,
+  })) : [
+    { id: 'ORD001', time: '14:32:15', symbol: 'NIFTY24FEB23500CE', side: 'SELL', type: 'MARKET', qty: 50, price: 125.50, status: 'COMPLETE', dbId: 0 },
+    { id: 'ORD002', time: '14:15:08', symbol: 'BANKNIFTY24FEB48000PE', side: 'BUY', type: 'LIMIT', qty: 25, price: 245.75, status: 'COMPLETE', dbId: 0 },
+    { id: 'ORD003', time: '13:45:22', symbol: 'NIFTY24FEB23400PE', side: 'SELL', type: 'SL-LMT', qty: 50, price: 95.00, status: 'COMPLETE', dbId: 0 },
+    { id: 'ORD004', time: '10:30:00', symbol: 'NIFTY24FEB23600CE', side: 'BUY', type: 'LIMIT', qty: 50, price: 80.00, status: 'PENDING', dbId: 0 },
+  ]
+
+  const closedTrades = trades.length > 0 ? trades.filter(t => t.status === 'closed').map(t => ({
+    entry: new Date(t.entryTime).toLocaleTimeString('en-IN', { hour12: false }),
+    exit: t.exitTime ? new Date(t.exitTime).toLocaleTimeString('en-IN', { hour12: false }) : '--',
+    symbol: t.tradingsymbol,
+    side: t.side === 'BUY' ? 'LONG' : 'SHORT',
+    qty: t.quantity,
+    entryPrice: parseFloat(t.entryPrice),
+    exitPrice: parseFloat(t.exitPrice ?? '0'),
+    pnl: parseFloat(t.pnl ?? '0'),
+    fees: parseFloat(t.fees),
+    netPnl: parseFloat(t.pnl ?? '0') - parseFloat(t.fees),
+  })) : [
+    { entry: '09:30:15', exit: '11:45:22', symbol: 'NIFTY24FEB23300CE', side: 'SHORT', qty: 50, entryPrice: 180.25, exitPrice: 155.50, pnl: 1237.50, fees: 42.50, netPnl: 1195.00 },
+    { entry: '10:15:00', exit: '13:20:11', symbol: 'NIFTY24FEB23200PE', side: 'SHORT', qty: 50, entryPrice: 120.00, exitPrice: 135.75, pnl: -787.50, fees: 38.75, netPnl: -826.25 },
+  ]
+
+  const totalPnl = positionsList.reduce((s, p) => s + p.pnl, 0) + closedTrades.reduce((s, t) => s + t.netPnl, 0)
 
   return (
     <div className="flex h-full">
-      {/* Left: Chart area (placeholder) */}
       <div className="flex-1 flex flex-col border-r border-border">
-        {/* Chart toolbar */}
         <div className="h-10 border-b border-border flex items-center gap-2 px-3">
           <select className="h-7 rounded border border-input bg-background px-2 text-xs" value={selectedStrategy} onChange={e => setSelectedStrategy(e.target.value)}>
             <option value="all">All Strategies</option>
@@ -68,7 +107,6 @@ export default function TradeMonitor() {
           </div>
         </div>
 
-        {/* Chart placeholder */}
         <div className="flex-1 bg-accent/10 flex items-center justify-center">
           <div className="text-center">
             <p className="text-muted-foreground text-sm">Live chart with trade markers</p>
@@ -77,16 +115,14 @@ export default function TradeMonitor() {
           </div>
         </div>
 
-        {/* Bottom bar */}
         <div className="h-8 border-t border-border flex items-center px-3 gap-4 text-xs">
           <span className={`font-medium ${pnlColor(totalPnl)}`}>Total P&L: {totalPnl > 0 ? '+' : ''}₹{formatINR(totalPnl)}</span>
-          <span className="text-muted-foreground">Open: {MOCK_POSITIONS.length}</span>
-          <span className="text-muted-foreground">Pending: {MOCK_ORDERS.filter(o => o.status === 'PENDING').length}</span>
-          <span className="text-muted-foreground">Trades: {MOCK_CLOSED_TRADES.length}</span>
+          <span className="text-muted-foreground">Open: {positionsList.length}</span>
+          <span className="text-muted-foreground">Pending: {ordersList.filter(o => o.status === 'PENDING').length}</span>
+          <span className="text-muted-foreground">Trades: {closedTrades.length}</span>
         </div>
       </div>
 
-      {/* Right: Tabbed panels */}
       <div className="w-[420px] flex-shrink-0 flex flex-col">
         <div className="flex border-b border-border">
           {(['positions', 'orders', 'trades', 'log', 'alerts'] as const).map(t => (
@@ -110,7 +146,7 @@ export default function TradeMonitor() {
         <div className="flex-1 overflow-y-auto">
           {tab === 'positions' && (
             <div className="p-2 space-y-2">
-              {MOCK_POSITIONS.map((p, i) => (
+              {positionsList.map((p, i) => (
                 <div key={i} className="p-2 rounded border border-border/50 space-y-1">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-medium">{p.symbol}</span>
@@ -125,7 +161,7 @@ export default function TradeMonitor() {
                   <div className="flex items-center justify-between text-[10px]">
                     <span className="text-muted-foreground">{p.strategy} · {p.duration}</span>
                     <div className="flex gap-1">
-                      <Button variant="outline" size="sm" className="h-5 text-[9px] px-1.5">Close</Button>
+                      <Button variant="outline" size="sm" className="h-5 text-[9px] px-1.5" onClick={() => p.id && closePosition(p.id)}>Close</Button>
                       <Button variant="outline" size="sm" className="h-5 text-[9px] px-1.5">SL</Button>
                     </div>
                   </div>
@@ -136,7 +172,7 @@ export default function TradeMonitor() {
 
           {tab === 'orders' && (
             <div className="p-2 space-y-1">
-              {MOCK_ORDERS.map(o => (
+              {ordersList.map(o => (
                 <div key={o.id} className="flex items-center gap-2 p-2 rounded border border-border/50 text-xs">
                   <span className="text-muted-foreground w-14">{o.time}</span>
                   <span className={`w-8 font-medium ${o.side === 'BUY' ? 'text-green-500' : 'text-red-500'}`}>{o.side}</span>
@@ -147,7 +183,7 @@ export default function TradeMonitor() {
                     o.status === 'PENDING' ? 'text-yellow-500 border-yellow-500/30' :
                     'text-red-500 border-red-500/30'
                   }`}>{o.status}</Badge>
-                  {o.status === 'PENDING' && <Button variant="ghost" size="sm" className="h-5 text-[9px] px-1">Cancel</Button>}
+                  {o.status === 'PENDING' && o.dbId > 0 && <Button variant="ghost" size="sm" className="h-5 text-[9px] px-1" onClick={() => cancelOrder(o.dbId)}>Cancel</Button>}
                 </div>
               ))}
             </div>
@@ -155,7 +191,7 @@ export default function TradeMonitor() {
 
           {tab === 'trades' && (
             <div className="p-2 space-y-2">
-              {MOCK_CLOSED_TRADES.map((t, i) => (
+              {closedTrades.map((t, i) => (
                 <div key={i} className={`p-2 rounded border border-border/50 ${t.pnl > 0 ? 'bg-green-500/5' : 'bg-red-500/5'}`}>
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-medium">{t.symbol}</span>
@@ -173,8 +209,8 @@ export default function TradeMonitor() {
               ))}
               <div className="flex justify-between p-2 border-t border-border text-xs">
                 <span className="text-muted-foreground">Net P&L</span>
-                <span className={`font-bold ${pnlColor(MOCK_CLOSED_TRADES.reduce((s, t) => s + t.netPnl, 0))}`}>
-                  ₹{formatINR(MOCK_CLOSED_TRADES.reduce((s, t) => s + t.netPnl, 0))}
+                <span className={`font-bold ${pnlColor(closedTrades.reduce((s, t) => s + t.netPnl, 0))}`}>
+                  ₹{formatINR(closedTrades.reduce((s, t) => s + t.netPnl, 0))}
                 </span>
               </div>
             </div>

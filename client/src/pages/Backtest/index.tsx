@@ -1,8 +1,10 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { formatINR, pnlColor, formatPct } from '@/lib/format'
+import { useBacktestStore } from '@/stores/backtestStore'
+import { useStrategyStore } from '@/stores/strategyStore'
 import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
   BarChart, Bar,
@@ -49,25 +51,99 @@ const MOCK_TRADES = [
 
 type ChartTab = 'equity' | 'drawdown' | 'monthly' | 'distribution'
 
+function metricsFromResults(r: Record<string, number>): typeof MOCK_METRICS {
+  return [
+    { label: 'Total Return', value: r.totalReturn ?? 0, fmt: 'inr', good: (r.totalReturn ?? 0) > 0 },
+    { label: 'CAGR', value: r.cagr ?? 0, fmt: 'pct', good: (r.cagr ?? 0) > 0 },
+    { label: 'Sharpe Ratio', value: r.sharpeRatio ?? 0, fmt: 'num', good: (r.sharpeRatio ?? 0) > 1 },
+    { label: 'Max Drawdown', value: r.maxDrawdown ?? 0, fmt: 'pct', good: false },
+    { label: 'Win Rate', value: r.winRate ?? 0, fmt: 'pct', good: (r.winRate ?? 0) > 50 },
+    { label: 'Profit Factor', value: r.profitFactor ?? 0, fmt: 'num', good: (r.profitFactor ?? 0) > 1 },
+    { label: 'Total Trades', value: r.totalTrades ?? 0, fmt: 'num', good: null },
+    { label: 'Total Fees', value: r.totalFees ?? 0, fmt: 'inr', good: null },
+    { label: 'Sortino Ratio', value: r.sortinoRatio ?? 0, fmt: 'num', good: (r.sortinoRatio ?? 0) > 1 },
+    { label: 'Calmar Ratio', value: r.calmarRatio ?? 0, fmt: 'num', good: (r.calmarRatio ?? 0) > 1 },
+    { label: 'Avg Holding', value: r.avgHoldingMinutes ? `${Math.floor(r.avgHoldingMinutes / 60)}h ${r.avgHoldingMinutes % 60}m` : '--', fmt: 'str', good: null },
+    { label: 'Expectancy', value: r.expectancy ?? 0, fmt: 'inr', good: (r.expectancy ?? 0) > 0 },
+  ]
+}
+
 export default function Backtest() {
   const [chartTab, setChartTab] = useState<ChartTab>('equity')
+  const [selectedId, setSelectedId] = useState<number | null>(null)
+  const { backtests, current, loading, fetchAll, fetchOne, run } = useBacktestStore()
+  const { strategies, fetch: fetchStrategies } = useStrategyStore()
+
+  useEffect(() => {
+    fetchAll()
+    fetchStrategies()
+  }, [])
+
+  useEffect(() => {
+    if (selectedId) fetchOne(selectedId)
+  }, [selectedId])
+
+  const bt = current
+  const hasResults = bt?.status === 'completed' && bt.results
+  const metrics = hasResults ? metricsFromResults(bt.results!) : MOCK_METRICS
+  const equityCurve = hasResults && bt.equityCurve?.length ? bt.equityCurve.map((p, i) => ({
+    day: `Day ${i + 1}`,
+    equity: p.equity,
+    drawdown: 0,
+  })) : MOCK_EQUITY
+
+  async function handleRun() {
+    if (strategies.length === 0) return
+    const result = await run({
+      strategyId: strategies[0].id,
+      startDate: '2026-01-01',
+      endDate: '2026-03-31',
+      initialCapital: 1000000,
+      candleInterval: '5minute',
+    })
+    if (result) setSelectedId(result.id)
+  }
 
   return (
     <div className="p-4 space-y-4">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-xl font-semibold">Backtest Results</h1>
-          <p className="text-sm text-muted-foreground">NIFTY SMA Crossover · Jan 2026 — Mar 2026 · 5 min</p>
+          <p className="text-sm text-muted-foreground">
+            {bt ? `Strategy #${bt.strategyId} · ${bt.startDate} — ${bt.endDate} · ${bt.candleInterval}` : 'NIFTY SMA Crossover · Jan 2026 — Mar 2026 · 5 min'}
+          </p>
         </div>
         <div className="flex items-center gap-2">
-          <Badge variant="outline" className="text-green-500 border-green-500/30">Complete</Badge>
-          <Button variant="outline" size="sm">Re-run</Button>
+          {bt && (
+            <Badge variant="outline" className={bt.status === 'completed' ? 'text-green-500 border-green-500/30' : bt.status === 'running' ? 'text-blue-500 border-blue-500/30' : 'text-yellow-500 border-yellow-500/30'}>
+              {bt.status === 'completed' ? 'Complete' : bt.status === 'running' ? `Running ${bt.progress}%` : bt.status.toUpperCase()}
+            </Badge>
+          )}
+          {!bt && <Badge variant="outline" className="text-green-500 border-green-500/30">Complete</Badge>}
+          <Button variant="outline" size="sm" onClick={handleRun} disabled={loading}>
+            {loading ? 'Running...' : 'Run Backtest'}
+          </Button>
           <Button variant="outline" size="sm">Export</Button>
         </div>
       </div>
 
+      {/* Backtest history list */}
+      {backtests.length > 0 && (
+        <div className="flex gap-2 overflow-x-auto pb-1">
+          {backtests.map(b => (
+            <button
+              key={b.id}
+              onClick={() => setSelectedId(b.id)}
+              className={`px-3 py-1.5 text-xs rounded border whitespace-nowrap ${selectedId === b.id ? 'bg-primary text-primary-foreground border-primary' : 'border-border text-muted-foreground hover:bg-accent'}`}
+            >
+              #{b.id} · {b.status} · {b.totalTrades ?? 0} trades
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="grid grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
-        {MOCK_METRICS.map(m => (
+        {metrics.map(m => (
           <Card key={m.label}>
             <CardContent className="pt-3 pb-3">
               <p className="text-xs text-muted-foreground">{m.label}</p>
@@ -92,7 +168,7 @@ export default function Backtest() {
         <CardContent>
           <ResponsiveContainer width="100%" height={320}>
             {chartTab === 'equity' ? (
-              <AreaChart data={MOCK_EQUITY}>
+              <AreaChart data={equityCurve}>
                 <defs>
                   <linearGradient id="eqGrad" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%" stopColor="#22c55e" stopOpacity={0.3} />
@@ -106,7 +182,7 @@ export default function Backtest() {
                 <Area type="monotone" dataKey="equity" stroke="#22c55e" strokeWidth={2} fill="url(#eqGrad)" />
               </AreaChart>
             ) : chartTab === 'drawdown' ? (
-              <AreaChart data={MOCK_EQUITY}>
+              <AreaChart data={equityCurve}>
                 <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
                 <XAxis dataKey="day" tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} interval="preserveStartEnd" />
                 <YAxis tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} />

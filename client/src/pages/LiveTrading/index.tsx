@@ -1,28 +1,12 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
 import { formatINR, pnlColor } from '@/lib/format'
-
-const MOCK_STRATEGIES = [
-  {
-    id: '1', name: 'NIFTY Iron Condor', instrument: 'NIFTY 27FEB FUT', status: 'running' as const,
-    capital: 200000, product: 'NRML', deployTime: '09:16 AM', trades: 4, pnl: 4250.00,
-    positions: 2, riskLimits: { maxLoss: 10000, maxPositions: 3 },
-  },
-  {
-    id: '2', name: 'BANKNIFTY Straddle', instrument: 'BANKNIFTY 27FEB FUT', status: 'running' as const,
-    capital: 300000, product: 'NRML', deployTime: '09:20 AM', trades: 6, pnl: -1200.50,
-    positions: 1, riskLimits: { maxLoss: 15000, maxPositions: 4 },
-  },
-  {
-    id: '3', name: 'Theta Decay', instrument: 'NIFTY 27MAR 22500CE', status: 'stopped' as const,
-    capital: 150000, product: 'NRML', deployTime: '—', trades: 0, pnl: 0,
-    positions: 0, riskLimits: { maxLoss: 8000, maxPositions: 2 },
-  },
-]
+import { useStrategyStore } from '@/stores/strategyStore'
+import { api } from '@/services/api'
 
 const PREFLIGHT_CHECKS = [
   { label: 'Strategy compiles without errors', pass: true },
@@ -44,10 +28,52 @@ const MOCK_LOGS = [
 export default function LiveTrading() {
   const [showDeploy, setShowDeploy] = useState(false)
   const navigate = useNavigate()
+  const { strategies, fetch: fetchStrategies, deploy, stop } = useStrategyStore()
+
+  useEffect(() => {
+    fetchStrategies()
+  }, [])
+
+  const liveStrategies = strategies.length > 0
+    ? strategies.filter(s => s.currentMode === 'live' || s.currentMode === 'stopped' || s.status === 'deployed')
+    : []
+
+  const displayStrategies = liveStrategies.length > 0 ? liveStrategies.map(s => ({
+    id: s.id.toString(),
+    name: s.name,
+    instrument: s.tradingsymbol ?? 'N/A',
+    status: (s.currentMode === 'live' ? 'running' : 'stopped') as 'running' | 'stopped',
+    capital: parseFloat(s.capitalAllocated ?? '0'),
+    product: s.productType,
+    deployTime: s.currentMode === 'live' ? new Date(s.updatedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '--',
+    trades: 0,
+    pnl: 0,
+    positions: 0,
+    riskLimits: { maxLoss: 10000, maxPositions: s.maxPositions },
+    dbId: s.id,
+  })) : [
+    { id: '1', name: 'NIFTY Iron Condor', instrument: 'NIFTY 27FEB FUT', status: 'running' as const, capital: 200000, product: 'NRML', deployTime: '09:16 AM', trades: 4, pnl: 4250.00, positions: 2, riskLimits: { maxLoss: 10000, maxPositions: 3 }, dbId: 0 },
+    { id: '2', name: 'BANKNIFTY Straddle', instrument: 'BANKNIFTY 27FEB FUT', status: 'running' as const, capital: 300000, product: 'NRML', deployTime: '09:20 AM', trades: 6, pnl: -1200.50, positions: 1, riskLimits: { maxLoss: 15000, maxPositions: 4 }, dbId: 0 },
+    { id: '3', name: 'Theta Decay', instrument: 'NIFTY 27MAR 22500CE', status: 'stopped' as const, capital: 150000, product: 'NRML', deployTime: '--', trades: 0, pnl: 0, positions: 0, riskLimits: { maxLoss: 8000, maxPositions: 2 }, dbId: 0 },
+  ]
+
+  async function handleKillSwitch() {
+    await api.post('/live-trading/kill-switch', {})
+    fetchStrategies()
+  }
+
+  async function handleDeploy(id: number) {
+    await deploy(id, 'live')
+    setShowDeploy(false)
+  }
+
+  async function handleStop(id: number) {
+    await stop(id)
+    fetchStrategies()
+  }
 
   return (
     <div className="p-4 space-y-4">
-      {/* Header with kill switch */}
       <div className="border-2 border-green-500/30 rounded-lg p-4 bg-green-500/5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -56,12 +82,11 @@ export default function LiveTrading() {
           </div>
           <div className="flex gap-2">
             <Button variant="outline" size="sm" onClick={() => setShowDeploy(true)}>Deploy Strategy</Button>
-            <Button variant="destructive" size="sm">Kill Switch — Stop All</Button>
+            <Button variant="destructive" size="sm" onClick={handleKillSwitch}>Kill Switch — Stop All</Button>
           </div>
         </div>
       </div>
 
-      {/* Deploy Dialog */}
       {showDeploy && (
         <Card className="border-primary">
           <CardHeader className="pb-3">
@@ -80,17 +105,25 @@ export default function LiveTrading() {
               </div>
             ))}
             <Separator />
+            {strategies.filter(s => s.currentMode !== 'live').length > 0 && (
+              <div className="space-y-2">
+                <p className="text-xs text-muted-foreground">Select strategy to deploy:</p>
+                {strategies.filter(s => s.currentMode !== 'live').map(s => (
+                  <Button key={s.id} size="sm" variant="outline" className="mr-2" onClick={() => handleDeploy(s.id)}>
+                    {s.name}
+                  </Button>
+                ))}
+              </div>
+            )}
             <div className="flex gap-2">
-              <Button size="sm" disabled={!PREFLIGHT_CHECKS.every(c => c.pass)}>Deploy</Button>
               <Button variant="outline" size="sm" onClick={() => setShowDeploy(false)}>Cancel</Button>
             </div>
           </CardContent>
         </Card>
       )}
 
-      {/* Strategy Cards */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {MOCK_STRATEGIES.map(s => (
+        {displayStrategies.map(s => (
           <Card key={s.id} className={s.status === 'running' ? 'border-green-500/20' : ''}>
             <CardHeader className="pb-2">
               <div className="flex items-center justify-between">
@@ -117,12 +150,9 @@ export default function LiveTrading() {
               <Separator />
               <div className="flex gap-2">
                 {s.status === 'running' ? (
-                  <>
-                    <Button variant="outline" size="sm" className="flex-1 h-7 text-xs">Pause</Button>
-                    <Button variant="destructive" size="sm" className="flex-1 h-7 text-xs">Stop</Button>
-                  </>
+                  <Button variant="destructive" size="sm" className="flex-1 h-7 text-xs" onClick={() => s.dbId && handleStop(s.dbId)}>Stop</Button>
                 ) : (
-                  <Button size="sm" className="flex-1 h-7 text-xs">Start</Button>
+                  <Button size="sm" className="flex-1 h-7 text-xs" onClick={() => s.dbId && handleDeploy(s.dbId)}>Start</Button>
                 )}
                 <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => navigate('/trade-monitor')}>Monitor</Button>
               </div>
@@ -131,7 +161,6 @@ export default function LiveTrading() {
         ))}
       </div>
 
-      {/* Live Log */}
       <Card>
         <CardHeader className="pb-2">
           <div className="flex items-center justify-between">

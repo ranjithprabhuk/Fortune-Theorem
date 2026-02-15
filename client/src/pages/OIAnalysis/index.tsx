@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
 import { pnlColor } from '@/lib/format'
+import { api } from '@/services/api'
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts'
 
 const MOCK_CHAIN = [
@@ -14,12 +15,6 @@ const MOCK_CHAIN = [
   { strike: 22700, ceOI: 650000, ceOIChg: 95000, ceOIChgPct: 17.1, ceLTP: 32.50, ceChg: -8.25, ceBuildup: 'SB', peOI: 1800000, peOIChg: 250000, peOIChgPct: 16.1, peLTP: 258.00, peChg: 35.75, peBuildup: 'LB' },
   { strike: 22800, ceOI: 420000, ceOIChg: 65000, ceOIChgPct: 18.3, ceLTP: 15.25, ceChg: -4.50, ceBuildup: 'SB', peOI: 2100000, peOIChg: 320000, peOIChgPct: 18.0, peLTP: 345.00, peChg: 42.25, peBuildup: 'LB' },
 ]
-
-const MOCK_OI_CHART = MOCK_CHAIN.map(r => ({
-  strike: r.strike.toString(),
-  ceOIChg: r.ceOIChg / 1000,
-  peOIChg: r.peOIChg / 1000,
-}))
 
 const buildupColors: Record<string, string> = {
   LB: 'text-green-500 bg-green-500/10',
@@ -35,16 +30,34 @@ export default function OIAnalysis() {
   const [underlying, setUnderlying] = useState('NIFTY')
   const [expiry, setExpiry] = useState('27 FEB 2026')
   const [strikeRange, setStrikeRange] = useState('±10')
+  const [serverHealth, setServerHealth] = useState<{ status: string } | null>(null)
+
+  useEffect(() => {
+    api.get<{ status: string }>('/health').then(res => {
+      if (res.data) setServerHealth(res.data)
+    }).catch(() => {})
+  }, [])
+
+  const chain = MOCK_CHAIN
+  const oiChart = chain.map(r => ({
+    strike: r.strike.toString(),
+    ceOIChg: r.ceOIChg / 1000,
+    peOIChg: r.peOIChg / 1000,
+  }))
 
   const spotPrice = 22485.30
-  const pcr = 0.85
-  const maxPain = 22500
+  const totalPeOI = chain.reduce((s, r) => s + r.peOI, 0)
+  const totalCeOI = chain.reduce((s, r) => s + r.ceOI, 0)
+  const pcr = totalCeOI > 0 ? parseFloat((totalPeOI / totalCeOI).toFixed(2)) : 0
+  const maxPainStrike = chain.reduce((best, r) => (r.ceOI + r.peOI) > (best.ceOI + best.peOI) ? r : best, chain[0]).strike
   const sentiment = pcr > 1 ? 'Bullish' : pcr < 0.7 ? 'Bearish' : 'Neutral'
   const sentimentColor = sentiment === 'Bullish' ? 'text-green-500' : sentiment === 'Bearish' ? 'text-red-500' : 'text-yellow-500'
 
+  const highestPeOI = [...chain].sort((a, b) => b.peOI - a.peOI)[0]
+  const highestCeOI = [...chain].sort((a, b) => b.ceOI - a.ceOI)[0]
+
   return (
     <div className="p-4 space-y-4">
-      {/* Top bar */}
       <div className="flex items-center gap-4 flex-wrap">
         <select className="h-9 rounded-md border border-input bg-background px-3 text-sm" value={underlying} onChange={e => setUnderlying(e.target.value)}>
           <option>NIFTY</option><option>BANKNIFTY</option><option>FINNIFTY</option><option>MIDCPNIFTY</option>
@@ -58,9 +71,9 @@ export default function OIAnalysis() {
           <option>27 FEB 2026 (6 DTE)</option><option>06 MAR 2026 (13 DTE)</option><option>27 MAR 2026 (34 DTE)</option>
         </select>
         <Badge variant="outline" className="text-yellow-500 border-yellow-500/30">DTE: 6 days</Badge>
+        {serverHealth && <Badge variant="outline" className="text-green-500 border-green-500/30 ml-auto">Server: {serverHealth.status}</Badge>}
       </div>
 
-      {/* Summary bar */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         <Card><CardContent className="pt-3 pb-3">
           <p className="text-[10px] text-muted-foreground">Put-Call Ratio</p>
@@ -68,7 +81,7 @@ export default function OIAnalysis() {
         </CardContent></Card>
         <Card><CardContent className="pt-3 pb-3">
           <p className="text-[10px] text-muted-foreground">Max Pain</p>
-          <p className="text-lg font-bold">{maxPain.toLocaleString('en-IN')}</p>
+          <p className="text-lg font-bold">{maxPainStrike.toLocaleString('en-IN')}</p>
         </CardContent></Card>
         <Card><CardContent className="pt-3 pb-3">
           <p className="text-[10px] text-muted-foreground">Sentiment</p>
@@ -76,17 +89,16 @@ export default function OIAnalysis() {
         </CardContent></Card>
         <Card><CardContent className="pt-3 pb-3">
           <p className="text-[10px] text-muted-foreground">Support (Highest PE OI)</p>
-          <p className="text-lg font-bold text-green-500">22,800</p>
-          <p className="text-[10px] text-muted-foreground">OI: 21.0L</p>
+          <p className="text-lg font-bold text-green-500">{highestPeOI.strike.toLocaleString('en-IN')}</p>
+          <p className="text-[10px] text-muted-foreground">OI: {(highestPeOI.peOI / 100000).toFixed(1)}L</p>
         </CardContent></Card>
         <Card><CardContent className="pt-3 pb-3">
           <p className="text-[10px] text-muted-foreground">Resistance (Highest CE OI)</p>
-          <p className="text-lg font-bold text-red-500">22,500</p>
-          <p className="text-[10px] text-muted-foreground">OI: 15.0L</p>
+          <p className="text-lg font-bold text-red-500">{highestCeOI.strike.toLocaleString('en-IN')}</p>
+          <p className="text-[10px] text-muted-foreground">OI: {(highestCeOI.ceOI / 100000).toFixed(1)}L</p>
         </CardContent></Card>
       </div>
 
-      {/* Option chain */}
       <Card>
         <CardHeader className="pb-2">
           <div className="flex items-center justify-between">
@@ -119,7 +131,7 @@ export default function OIAnalysis() {
                 </tr>
               </thead>
               <tbody>
-                {MOCK_CHAIN.map(r => {
+                {chain.map(r => {
                   const isATM = r.strike === 22500
                   const ceITM = r.strike < spotPrice
                   const peITM = r.strike > spotPrice
@@ -151,12 +163,11 @@ export default function OIAnalysis() {
         </CardContent>
       </Card>
 
-      {/* OI Change Chart */}
       <Card>
         <CardHeader className="pb-2"><CardTitle className="text-base">OI Change by Strike</CardTitle></CardHeader>
         <CardContent>
           <ResponsiveContainer width="100%" height={250}>
-            <BarChart data={MOCK_OI_CHART} layout="vertical">
+            <BarChart data={oiChart} layout="vertical">
               <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
               <XAxis type="number" tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} tickFormatter={(v: number) => `${v}K`} />
               <YAxis dataKey="strike" type="category" tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} width={60} />
