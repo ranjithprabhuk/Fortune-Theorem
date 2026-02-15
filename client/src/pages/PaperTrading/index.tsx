@@ -5,8 +5,9 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { formatINR, pnlColor, formatPct } from '@/lib/format'
 import { useTradeStore } from '@/stores/tradeStore'
+import { useTickStore } from '@/stores/tickStore'
 import { api } from '@/services/api'
-import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts'
+import EquityCurveChart from '@/components/charts/EquityCurveChart'
 
 const MOCK_PORTFOLIO = {
   startingCapital: 1000000, cashBalance: 875420.50, currentValue: 1042350.75,
@@ -36,6 +37,7 @@ export default function PaperTrading() {
   const [tab, setTab] = useState<'positions' | 'orders' | 'trades'>('positions')
   const navigate = useNavigate()
   const { positions, orders, trades, fetchPositions, fetchOrders, fetchTrades, cancelOrder, closePosition } = useTradeStore()
+  const { ticks, subscribe, unsubscribe } = useTickStore()
   const [paperStatus, setPaperStatus] = useState<PaperStatus | null>(null)
 
   useEffect(() => {
@@ -47,6 +49,14 @@ export default function PaperTrading() {
     })
   }, [])
 
+  // Subscribe to live ticks for position instruments
+  useEffect(() => {
+    if (positions.length === 0) return
+    const tokens = positions.map(p => p.instrumentToken).filter((t): t is number => t != null)
+    if (tokens.length > 0) subscribe(tokens, 'ltp')
+    return () => { if (tokens.length > 0) unsubscribe(tokens) }
+  }, [positions.length])
+
   const p = paperStatus ? {
     startingCapital: paperStatus.startingCapital,
     cashBalance: paperStatus.cash,
@@ -56,18 +66,26 @@ export default function PaperTrading() {
     overallReturnPct: (paperStatus.totalPnl / paperStatus.startingCapital) * 100,
   } : MOCK_PORTFOLIO
 
-  const positionsList = positions.length > 0 ? positions.map(pos => ({
+  const positionsList = positions.length > 0 ? positions.map(pos => {
+    // Use live tick LTP if available, fall back to stored price
+    const liveTick = pos.instrumentToken != null ? ticks.get(pos.instrumentToken) : undefined
+    const ltp = liveTick?.ltp ?? parseFloat(pos.currentPrice ?? pos.averageEntryPrice)
+    const avgPrice = parseFloat(pos.averageEntryPrice)
+    const qty = pos.quantity
+    const side = pos.side === 'BUY' ? 1 : -1
+    const pnl = (ltp - avgPrice) * qty * side
+    return {
     symbol: pos.tradingsymbol,
     exchange: pos.exchange,
     product: pos.productType,
-    qty: pos.quantity,
-    avgPrice: parseFloat(pos.averageEntryPrice),
-    ltp: parseFloat(pos.currentPrice ?? pos.averageEntryPrice),
-    pnl: parseFloat(pos.unrealizedPnl ?? '0'),
-    pnlPct: pos.currentPrice ? ((parseFloat(pos.currentPrice) - parseFloat(pos.averageEntryPrice)) / parseFloat(pos.averageEntryPrice)) * 100 * (pos.side === 'BUY' ? 1 : -1) : 0,
-    dayChange: 0,
+    qty,
+    avgPrice,
+    ltp,
+    pnl,
+    pnlPct: avgPrice ? ((ltp - avgPrice) / avgPrice) * 100 * side : 0,
+    dayChange: liveTick?.change ?? 0,
     id: pos.id,
-  })) : [
+  }}) : [
     { symbol: 'NIFTY24FEB FUT', exchange: 'NFO', product: 'NRML', qty: 50, avgPrice: 22180, ltp: 22350.50, pnl: 8525.00, pnlPct: 0.77, dayChange: 125.50, id: 0 },
     { symbol: 'BANKNIFTY24FEB 48000CE', exchange: 'NFO', product: 'NRML', qty: -25, avgPrice: 450.00, ltp: 380.25, pnl: 1743.75, pnlPct: 15.5, dayChange: -45.75, id: 0 },
   ]
@@ -116,16 +134,11 @@ export default function PaperTrading() {
       <Card>
         <CardHeader className="pb-2"><CardTitle className="text-base">Equity Curve</CardTitle></CardHeader>
         <CardContent>
-          <ResponsiveContainer width="100%" height={200}>
-            <AreaChart data={MOCK_EQUITY}>
-              <defs><linearGradient id="paperEq" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="#3b82f6" stopOpacity={0.3} /><stop offset="95%" stopColor="#3b82f6" stopOpacity={0} /></linearGradient></defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-              <XAxis dataKey="day" tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} interval="preserveStartEnd" />
-              <YAxis tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} tickFormatter={(v: number) => `₹${(v / 100000).toFixed(1)}L`} />
-              <Tooltip contentStyle={{ backgroundColor: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: '8px', fontSize: '12px' }} />
-              <Area type="monotone" dataKey="value" stroke="#3b82f6" strokeWidth={2} fill="url(#paperEq)" />
-            </AreaChart>
-          </ResponsiveContainer>
+          <EquityCurveChart
+            data={MOCK_EQUITY.map((d, i) => ({ timestamp: new Date(Date.now() - (MOCK_EQUITY.length - i) * 86400000).toISOString(), equity: d.value }))}
+            height={200}
+            initialCapital={p.startingCapital}
+          />
         </CardContent>
       </Card>
 

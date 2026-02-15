@@ -48,6 +48,7 @@ export interface PositionRow {
   mode: string
   exchange: string
   tradingsymbol: string
+  instrumentToken: number | null
   side: string
   quantity: number
   averageEntryPrice: string

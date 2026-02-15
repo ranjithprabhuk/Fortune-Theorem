@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
 import { formatINR, pnlColor } from '@/lib/format'
 import { useStrategyStore } from '@/stores/strategyStore'
+import { useSignalStore } from '@/stores/signalStore'
 import { api } from '@/services/api'
 
 const PREFLIGHT_CHECKS = [
@@ -29,6 +30,7 @@ export default function LiveTrading() {
   const [showDeploy, setShowDeploy] = useState(false)
   const navigate = useNavigate()
   const { strategies, fetch: fetchStrategies, deploy, stop } = useStrategyStore()
+  const { signals } = useSignalStore()
 
   useEffect(() => {
     fetchStrategies()
@@ -174,7 +176,16 @@ export default function LiveTrading() {
         </CardHeader>
         <CardContent>
           <div className="bg-zinc-950 rounded-md p-3 font-mono text-xs space-y-1 max-h-60 overflow-y-auto">
-            {MOCK_LOGS.map((log, i) => (
+            {(signals.length > 0 ? signals.map((sig, i) => (
+              <div key={i} className="flex gap-2">
+                <span className="text-zinc-500">[{new Date(sig.timestamp).toLocaleTimeString('en-IN', { hour12: false })}]</span>
+                <span className="text-blue-400">[{sig.strategyName}]</span>
+                <span className="text-zinc-300">[INFO]</span>
+                <span className={sig.action === 'BUY' ? 'text-green-400' : 'text-red-400'}>
+                  {sig.action} {sig.tradingsymbol} @ {formatINR(sig.price)}
+                </span>
+              </div>
+            )) : MOCK_LOGS.map((log, i) => (
               <div key={i} className="flex gap-2">
                 <span className="text-zinc-500">[{log.time}]</span>
                 <span className="text-blue-400">[{log.strategy}]</span>
@@ -183,7 +194,7 @@ export default function LiveTrading() {
                 </span>
                 <span className="text-zinc-300">{log.msg}</span>
               </div>
-            ))}
+            )))}
           </div>
         </CardContent>
       </Card>
