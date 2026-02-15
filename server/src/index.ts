@@ -12,6 +12,7 @@ import { watchlistRoutes } from './routes/watchlists'
 import { aiRoutes } from './routes/ai'
 import { paperTradingRoutes } from './routes/paper-trading'
 import { liveTradingRoutes } from './routes/live-trading'
+import { brokerRoutes } from './routes/broker'
 import { createWebSocketRoutes } from './ws/server'
 import { log } from './utils/logger'
 
@@ -40,6 +41,7 @@ const app = new Elysia()
         { name: 'AI', description: 'AI trading assistant conversations' },
         { name: 'Paper Trading', description: 'Paper trading engine management' },
         { name: 'Live Trading', description: 'Live trading engine and risk management' },
+        { name: 'Broker', description: 'Broker connection and authentication' },
       ],
     },
   }))
@@ -67,6 +69,7 @@ const app = new Elysia()
   .use(aiRoutes)
   .use(paperTradingRoutes)
   .use(liveTradingRoutes)
+  .use(brokerRoutes)
   .use(createWebSocketRoutes())
   .listen(port)
 

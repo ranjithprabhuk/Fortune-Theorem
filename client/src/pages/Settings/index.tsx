@@ -105,6 +105,53 @@ interface SectionProps {
 }
 
 function ZerodhaSettings({ settings, onUpdate, onSave, saving }: SectionProps) {
+  const [connStatus, setConnStatus] = useState<{ authenticated: boolean; expiresAt: string | null; userId: string | null } | null>(null)
+  const [connecting, setConnecting] = useState(false)
+  const [connMessage, setConnMessage] = useState<string | null>(null)
+
+  useEffect(() => {
+    checkStatus()
+  }, [])
+
+  async function checkStatus() {
+    try {
+      const res = await api.get<{ authenticated: boolean; expiresAt: string | null; userId: string | null }>('/broker/zerodha/status')
+      setConnStatus(res.data ?? null)
+    } catch {
+      setConnStatus(null)
+    }
+  }
+
+  async function handleConnect() {
+    setConnecting(true)
+    setConnMessage(null)
+    try {
+      const res = await api.post<{ message: string }>('/broker/zerodha/connect', {})
+      if (res.success) {
+        setConnMessage(res.data?.message ?? 'Connected')
+        await checkStatus()
+      } else {
+        setConnMessage(res.error?.message ?? 'Connection failed')
+      }
+    } catch {
+      setConnMessage('Failed to connect')
+    }
+    setConnecting(false)
+  }
+
+  async function handleDisconnect() {
+    try {
+      await api.post('/broker/zerodha/disconnect', {})
+      setConnMessage('Disconnected')
+      await checkStatus()
+    } catch {
+      setConnMessage('Failed to disconnect')
+    }
+  }
+
+  const isConnected = connStatus?.authenticated ?? false
+  const hasCredentials = !!(settings['zerodha.user_id'] && settings['zerodha.password'] && settings['zerodha.totp_secret'])
+
   return (
     <div className="space-y-6">
       <div>
@@ -116,10 +163,37 @@ function ZerodhaSettings({ settings, onUpdate, onSave, saving }: SectionProps) {
         <CardHeader>
           <CardTitle className="text-base">Connection Status</CardTitle>
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-3">
           <div className="flex items-center gap-3">
-            <Badge variant="outline" className="border-yellow-500 text-yellow-500">Not Connected</Badge>
-            <span className="text-sm text-muted-foreground">Configure credentials to connect</span>
+            {isConnected ? (
+              <>
+                <Badge variant="outline" className="border-green-500 text-green-500">Connected</Badge>
+                <span className="text-sm text-muted-foreground">
+                  as {connStatus?.userId}{connStatus?.expiresAt ? ` · expires ${new Date(connStatus.expiresAt).toLocaleTimeString()}` : ''}
+                </span>
+              </>
+            ) : (
+              <>
+                <Badge variant="outline" className="border-yellow-500 text-yellow-500">Not Connected</Badge>
+                <span className="text-sm text-muted-foreground">
+                  {hasCredentials ? 'Credentials saved — click Connect' : 'Save credentials first'}
+                </span>
+              </>
+            )}
+          </div>
+          {connMessage && (
+            <p className={`text-xs ${connMessage.includes('fail') || connMessage.includes('Failed') || connMessage.includes('error') ? 'text-red-500' : 'text-green-500'}`}>
+              {connMessage}
+            </p>
+          )}
+          <div className="flex gap-2">
+            {isConnected ? (
+              <Button variant="outline" size="sm" onClick={handleDisconnect}>Disconnect</Button>
+            ) : (
+              <Button size="sm" onClick={handleConnect} disabled={connecting || !hasCredentials}>
+                {connecting ? 'Connecting...' : 'Connect'}
+              </Button>
+            )}
           </div>
         </CardContent>
       </Card>
@@ -161,7 +235,7 @@ function ZerodhaSettings({ settings, onUpdate, onSave, saving }: SectionProps) {
               value={settings['zerodha.totp_secret'] ?? ''}
               onChange={e => onUpdate('zerodha.totp_secret', e.target.value)}
             />
-            <p className="text-xs text-muted-foreground">The same secret used in your authenticator app</p>
+            <p className="text-xs text-muted-foreground">The base32 seed from Kite's external TOTP setup (permanent, not the 6-digit code)</p>
           </div>
 
           <div className="flex gap-2 pt-2">
@@ -172,7 +246,6 @@ function ZerodhaSettings({ settings, onUpdate, onSave, saving }: SectionProps) {
             }} disabled={saving}>
               {saving ? 'Saving...' : 'Save Credentials'}
             </Button>
-            <Button variant="outline">Test Connection</Button>
           </div>
         </CardContent>
       </Card>

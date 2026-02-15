@@ -14,5 +14,9 @@
     "db:migrate": "bun run --filter server db:migrate",
     "db:seed": "bun run --filter server db:seed",
     "test": "bun test"
+  },
+  "devDependencies": {
+    "bun-types": "^1.3.9",
+    "server": "workspace:*"
   }
 }

@@ -3,7 +3,7 @@ const { authenticator } = otplib
 import { log } from '../../utils/logger'
 import { encrypt, decrypt } from '../../utils/crypto'
 import { db } from '../../db/client'
-import { authTokens } from '../../db/schema'
+import { authTokens, settings } from '../../db/schema'
 import { eq, and } from 'drizzle-orm'
 
 const LOGIN_URL = 'https://kite.zerodha.com/api/login'
@@ -127,25 +127,21 @@ export async function zerodhaLogin(userId: string, password: string, totpSecret:
 
 /** Store encrypted enctoken in database */
 async function storeToken(userId: string, enctoken: string): Promise<void> {
-  const encryptedToken = encrypt(enctoken)
+  const tokenEncrypted = encrypt(enctoken)
   const now = new Date()
   const expiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000)
 
   // Upsert: invalidate old tokens for this broker, insert new one
   await db.update(authTokens)
-    .set({ isValid: false, updatedAt: now })
+    .set({ isValid: false })
     .where(and(eq(authTokens.broker, 'zerodha'), eq(authTokens.isValid, true)))
 
   await db.insert(authTokens).values({
     broker: 'zerodha',
-    tokenType: 'enctoken',
-    encryptedToken,
-    userId,
-    obtainedAt: now,
+    tokenEncrypted,
+    tokenMetadata: { tokenType: 'enctoken', userId, obtainedAt: now.toISOString() },
     expiresAt,
     isValid: true,
-    createdAt: now,
-    updatedAt: now,
   })
 }
 
@@ -163,13 +159,13 @@ export async function getValidEnctoken(): Promise<string | null> {
   // Check if expired
   if (row.expiresAt && new Date(row.expiresAt) < new Date()) {
     await db.update(authTokens)
-      .set({ isValid: false, updatedAt: new Date() })
+      .set({ isValid: false })
       .where(eq(authTokens.id, row.id))
     return null
   }
 
   try {
-    return decrypt(row.encryptedToken)
+    return decrypt(row.tokenEncrypted)
   } catch {
     log.error('[ZerodhaAuth] Failed to decrypt stored token')
     return null
@@ -179,6 +175,48 @@ export async function getValidEnctoken(): Promise<string | null> {
 /** Mark the current enctoken as invalid */
 export async function invalidateEnctoken(): Promise<void> {
   await db.update(authTokens)
-    .set({ isValid: false, updatedAt: new Date() })
+    .set({ isValid: false })
     .where(and(eq(authTokens.broker, 'zerodha'), eq(authTokens.isValid, true)))
+}
+
+/** Read Zerodha credentials from the settings table (saved via Settings page) */
+export async function getCredentialsFromSettings(): Promise<{ userId: string; password: string; totpSecret: string } | null> {
+  const keys = ['zerodha.user_id', 'zerodha.password', 'zerodha.totp_secret']
+  const allRows = await db.select().from(settings)
+  const map: Record<string, string> = {}
+  for (const row of allRows) {
+    if (keys.includes(row.key)) {
+      map[row.key] = typeof row.value === 'string' ? row.value : String(row.value ?? '')
+    }
+  }
+
+  const userId = map['zerodha.user_id']
+  const password = map['zerodha.password']
+  const totpSecret = map['zerodha.totp_secret']
+
+  if (!userId || !password || !totpSecret) return null
+  return { userId, password, totpSecret }
+}
+
+/** Get current token status for the status API */
+export async function getTokenStatus(): Promise<{ authenticated: boolean; expiresAt: string | null; userId: string | null }> {
+  const rows = await db.select()
+    .from(authTokens)
+    .where(and(eq(authTokens.broker, 'zerodha'), eq(authTokens.isValid, true)))
+    .limit(1)
+
+  if (rows.length === 0) return { authenticated: false, expiresAt: null, userId: null }
+
+  const row = rows[0]
+  if (row.expiresAt && new Date(row.expiresAt) < new Date()) {
+    await db.update(authTokens).set({ isValid: false }).where(eq(authTokens.id, row.id))
+    return { authenticated: false, expiresAt: null, userId: null }
+  }
+
+  const metadata = row.tokenMetadata as Record<string, string> | null
+  return {
+    authenticated: true,
+    expiresAt: row.expiresAt?.toISOString() ?? null,
+    userId: metadata?.userId ?? null,
+  }
 }

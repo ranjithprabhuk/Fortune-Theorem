@@ -60,7 +60,7 @@ export async function exchangeFlattradeToken(
 
 /** Store Flattrade jKey encrypted in database */
 export async function storeFlattradeToken(userId: string, jKey: string): Promise<void> {
-  const encryptedToken = encrypt(jKey)
+  const tokenEncrypted = encrypt(jKey)
   const now = new Date()
   // Flattrade tokens expire between 5-6 AM IST next day
   const tomorrow5am = new Date(now)
@@ -69,19 +69,15 @@ export async function storeFlattradeToken(userId: string, jKey: string): Promise
 
   // Invalidate old tokens
   await db.update(authTokens)
-    .set({ isValid: false, updatedAt: now })
+    .set({ isValid: false })
     .where(and(eq(authTokens.broker, 'flattrade'), eq(authTokens.isValid, true)))
 
   await db.insert(authTokens).values({
     broker: 'flattrade',
-    tokenType: 'jkey',
-    encryptedToken,
-    userId,
-    obtainedAt: now,
+    tokenEncrypted,
+    tokenMetadata: { tokenType: 'jkey', userId, obtainedAt: now.toISOString() },
     expiresAt: tomorrow5am,
     isValid: true,
-    createdAt: now,
-    updatedAt: now,
   })
 }
 
@@ -99,13 +95,13 @@ export async function getValidJKey(): Promise<string | null> {
   // Check if expired
   if (row.expiresAt && new Date(row.expiresAt) < new Date()) {
     await db.update(authTokens)
-      .set({ isValid: false, updatedAt: new Date() })
+      .set({ isValid: false })
       .where(eq(authTokens.id, row.id))
     return null
   }
 
   try {
-    return decrypt(row.encryptedToken)
+    return decrypt(row.tokenEncrypted)
   } catch {
     log.error('[FlattradeAuth] Failed to decrypt stored token')
     return null
@@ -115,6 +111,6 @@ export async function getValidJKey(): Promise<string | null> {
 /** Mark the current Flattrade jKey as invalid */
 export async function invalidateJKey(): Promise<void> {
   await db.update(authTokens)
-    .set({ isValid: false, updatedAt: new Date() })
+    .set({ isValid: false })
     .where(and(eq(authTokens.broker, 'flattrade'), eq(authTokens.isValid, true)))
 }

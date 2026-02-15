@@ -6,7 +6,7 @@ import type {
 } from '../../engine/broker/types'
 import type { BrokerError } from '../../engine/broker/errors'
 import { BrokerErrorCode } from '../../engine/broker/errors'
-import { zerodhaLogin, getValidEnctoken, invalidateEnctoken } from './auth'
+import { zerodhaLogin, getValidEnctoken, invalidateEnctoken, getCredentialsFromSettings } from './auth'
 import { fetchInstrumentMaster } from './instruments'
 import { fetchHistoricalCandles } from './historical'
 import { fetchQuotes, fetchLTP } from './quotes'
@@ -64,7 +64,9 @@ export class ZerodhaAdapter implements IMarketDataProvider {
     const token = await getValidEnctoken()
     if (token) {
       this.enctoken = token
-      this.userId = process.env.ZERODHA_USER_ID ?? ''
+      // Get userId from settings DB, fall back to env
+      const creds = await getCredentialsFromSettings()
+      this.userId = creds?.userId ?? process.env.ZERODHA_USER_ID ?? ''
       log.info('[Zerodha] Session restored from stored token')
       return true
     }
