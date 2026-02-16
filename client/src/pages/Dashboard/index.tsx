@@ -36,26 +36,36 @@ function getMarketStatus(): { label: string; color: string } {
 function PortfolioCards() {
   const navigate = useNavigate()
   const { summary, portfolio } = useTradeStore()
+  const { strategies } = useStrategyStore()
+
+  // Capital = sum of all strategy allocations (no hardcoded value)
+  const allocatedCapital = strategies.reduce((sum, s) => sum + parseFloat(s.capitalAllocated ?? '0'), 0)
 
   const netPnl = summary?.netPnl ?? 0
   const unrealizedPnl = portfolio?.unrealizedPnl ?? 0
   const realizedPnl = summary?.totalPnl ?? 0
-  const totalValue = 1000000 + netPnl + unrealizedPnl
+  const totalValue = allocatedCapital + netPnl + unrealizedPnl
   const totalTrades = summary?.totalTrades ?? 0
   const winRate = summary?.winRate ?? 0
   const wins = summary?.winningTrades ?? 0
   const todayPnl = netPnl + unrealizedPnl
-  const dayChangePct = totalValue > 0 ? (todayPnl / (totalValue - todayPnl)) * 100 : 0
+  const dayChangePct = allocatedCapital > 0 ? (todayPnl / allocatedCapital) * 100 : 0
+  const overallReturnPct = allocatedCapital > 0 ? (netPnl / allocatedCapital) * 100 : 0
+  const hasData = allocatedCapital > 0 || totalTrades > 0
 
   return (
     <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
       <Card className="cursor-pointer hover:border-primary/50 transition-colors" onClick={() => navigate('/analytics')}>
         <CardContent className="pt-4 pb-4">
           <p className="text-xs text-muted-foreground font-medium">Total Portfolio Value</p>
-          <p className="text-xl font-bold mt-1">₹{formatINR(totalValue)}</p>
-          <p className={`text-sm mt-1 ${pnlColor(todayPnl)}`}>
-            {todayPnl > 0 ? '+' : ''}₹{formatINR(todayPnl)} ({formatPct(dayChangePct)})
-          </p>
+          <p className="text-xl font-bold mt-1">{hasData ? `₹${formatINR(totalValue)}` : '--'}</p>
+          {hasData ? (
+            <p className={`text-sm mt-1 ${pnlColor(todayPnl)}`}>
+              {todayPnl > 0 ? '+' : ''}₹{formatINR(todayPnl)} ({formatPct(dayChangePct)})
+            </p>
+          ) : (
+            <p className="text-xs text-muted-foreground mt-1">Allocate capital in strategies</p>
+          )}
         </CardContent>
       </Card>
 
@@ -68,11 +78,13 @@ function PortfolioCards() {
         <CardContent className="pt-4 pb-4">
           <p className="text-xs text-muted-foreground font-medium">Today's P&L</p>
           <p className={`text-xl font-bold mt-1 ${pnlColor(todayPnl)}`}>
-            {todayPnl > 0 ? '+' : ''}₹{formatINR(todayPnl)}
+            {hasData ? `${todayPnl > 0 ? '+' : ''}₹${formatINR(todayPnl)}` : '--'}
           </p>
-          <p className="text-xs text-muted-foreground mt-1">
-            Realized: ₹{formatINR(realizedPnl)} | Unrealized: ₹{formatINR(unrealizedPnl)}
-          </p>
+          {hasData && (
+            <p className="text-xs text-muted-foreground mt-1">
+              Realized: ₹{formatINR(realizedPnl)} | Unrealized: ₹{formatINR(unrealizedPnl)}
+            </p>
+          )}
         </CardContent>
       </Card>
 
@@ -80,20 +92,22 @@ function PortfolioCards() {
         <CardContent className="pt-4 pb-4">
           <p className="text-xs text-muted-foreground font-medium">Overall P&L</p>
           <p className={`text-xl font-bold mt-1 ${pnlColor(netPnl)}`}>
-            {netPnl > 0 ? '+' : ''}₹{formatINR(netPnl)}
+            {hasData ? `${netPnl > 0 ? '+' : ''}₹${formatINR(netPnl)}` : '--'}
           </p>
-          <p className={`text-sm mt-1 ${pnlColor(dayChangePct)}`}>
-            {formatPct(dayChangePct)} return
-          </p>
+          {hasData && (
+            <p className={`text-sm mt-1 ${pnlColor(overallReturnPct)}`}>
+              {formatPct(overallReturnPct)} return
+            </p>
+          )}
         </CardContent>
       </Card>
 
       <Card className="cursor-pointer hover:border-primary/50 transition-colors" onClick={() => navigate('/analytics')}>
         <CardContent className="pt-4 pb-4">
           <p className="text-xs text-muted-foreground font-medium">Win Rate</p>
-          <p className="text-xl font-bold mt-1">{totalTrades > 0 ? winRate.toFixed(1) : '0.0'}%</p>
+          <p className="text-xl font-bold mt-1">{totalTrades > 0 ? `${winRate.toFixed(1)}%` : '--'}</p>
           <p className="text-xs text-muted-foreground mt-1">
-            {wins} wins / {totalTrades} trades
+            {totalTrades > 0 ? `${wins} wins / ${totalTrades} trades` : 'No trades yet'}
           </p>
         </CardContent>
       </Card>
