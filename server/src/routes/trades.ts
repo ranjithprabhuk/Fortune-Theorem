@@ -250,6 +250,80 @@ export const portfolioRoutes = new Elysia({ prefix: '/api/portfolio' })
     }),
   })
 
+  // P&L timeseries for chart (trade-based cumulative P&L)
+  .get('/pnl-timeseries', async ({ query }) => {
+    const mode = (query.mode ?? 'paper') as any
+    const period = query.period ?? 'today'
+
+    let fromDate: Date
+    const now = new Date()
+    switch (period) {
+      case '1w': fromDate = new Date(now.getTime() - 7 * 86400000); break
+      case '1m': fromDate = new Date(now.getTime() - 30 * 86400000); break
+      case '3m': fromDate = new Date(now.getTime() - 90 * 86400000); break
+      case 'all': fromDate = new Date('2020-01-01'); break
+      default: {
+        // 'today' — start of day in IST (UTC+5:30)
+        const ist = new Date(now.getTime() + 5.5 * 3600000)
+        ist.setUTCHours(0, 0, 0, 0)
+        fromDate = new Date(ist.getTime() - 5.5 * 3600000)
+      }
+    }
+
+    // First try portfolio snapshots
+    const snapshots = await db.select()
+      .from(portfolioSnapshots)
+      .where(and(
+        eq(portfolioSnapshots.mode, mode),
+        gte(portfolioSnapshots.timestamp, fromDate),
+      ))
+      .orderBy(portfolioSnapshots.timestamp)
+      .limit(1000)
+
+    if (snapshots.length > 0) {
+      return {
+        success: true,
+        data: snapshots.map(s => ({
+          timestamp: s.timestamp.toISOString(),
+          pnl: Number(s.dayPnl ?? 0),
+          equity: Number(s.totalValue),
+        })),
+      }
+    }
+
+    // Fallback: compute cumulative P&L from closed trades
+    const closedTrades = await db.select({
+      exitTime: trades.exitTime,
+      pnl: trades.pnl,
+    })
+      .from(trades)
+      .where(and(
+        eq(trades.mode, mode),
+        eq(trades.status, 'closed'),
+        gte(trades.exitTime, fromDate),
+      ))
+      .orderBy(trades.exitTime)
+
+    let cumPnl = 0
+    const points = closedTrades
+      .filter(t => t.exitTime && t.pnl)
+      .map(t => {
+        cumPnl += Number(t.pnl)
+        return {
+          timestamp: t.exitTime!.toISOString(),
+          pnl: Math.round(cumPnl * 100) / 100,
+          equity: 0,
+        }
+      })
+
+    return { success: true, data: points }
+  }, {
+    query: t.Object({
+      mode: t.Optional(t.String()),
+      period: t.Optional(t.String()),
+    }),
+  })
+
   // Portfolio equity curve (snapshots)
   .get('/equity-curve', async ({ query }) => {
     const conditions = []

@@ -5,6 +5,7 @@ import { eq, and, gte, lte, like, or, sql } from 'drizzle-orm'
 import { startFetchJob, detectGaps, getDataCoverage } from '../engine/data/fetch-engine'
 import { fetchInstrumentMaster } from '../adapters/zerodha/instruments'
 import { getValidEnctoken } from '../adapters/zerodha/auth'
+import { zerodhaAdapter } from '../startup'
 import { log } from '../utils/logger'
 import type { Exchange } from '@shared/types'
 
@@ -172,6 +173,32 @@ export const marketDataRoutes = new Elysia({ prefix: '/api/market-data' })
     return {
       success: true,
       data: { synced: totalSynced, skipped: totalFailed, exchanges: targetExchanges, errors },
+    }
+  })
+
+  // ─── Live Quotes ────────────────────────────────────────────
+
+  .get('/quotes', async ({ query }) => {
+    const raw = (query as any).instruments as string | undefined
+    if (!raw) return { success: true, data: [] }
+
+    const keys = raw.split(',').map(s => s.trim()).filter(Boolean).map(s => {
+      const [exchange, ...rest] = s.split(':')
+      return { exchange: exchange as Exchange, tradingsymbol: rest.join(':') }
+    })
+
+    if (keys.length === 0) return { success: true, data: [] }
+
+    try {
+      const quotes = await zerodhaAdapter.getQuote(keys)
+      return { success: true, data: quotes }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Quote fetch failed'
+      if (msg === 'Not authenticated with Zerodha') {
+        return { success: true, data: [] }
+      }
+      log.error(`[MarketData] Quote error: ${msg}`)
+      return { success: false, error: msg }
     }
   })
 
