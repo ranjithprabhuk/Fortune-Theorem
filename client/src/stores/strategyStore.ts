@@ -12,6 +12,7 @@ export interface StrategyRow {
   parametersValues: Record<string, unknown> | null
   exchange: string | null
   tradingsymbol: string | null
+  instrumentToken: number | null
   folder: string
   tags: string[] | null
   status: string

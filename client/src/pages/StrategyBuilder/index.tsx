@@ -104,7 +104,7 @@ export default function StrategyBuilder() {
   const [dirty, setDirty] = useState(false)
   const [instrumentSearch, setInstrumentSearch] = useState('')
   const [instrumentResults, setInstrumentResults] = useState<InstrumentOption[]>([])
-  const [selectedInstrument, setSelectedInstrument] = useState<{ exchange: string; tradingsymbol: string } | null>(null)
+  const [selectedInstrument, setSelectedInstrument] = useState<{ exchange: string; tradingsymbol: string; instrumentToken: number } | null>(null)
   const [showInstrumentDropdown, setShowInstrumentDropdown] = useState(false)
   const instrumentRef = useRef<HTMLDivElement>(null)
   const { strategies: apiStrategies, fetch: fetchStrategies, create: createStrategy, update: updateStrategy } = useStrategyStore()
@@ -141,7 +141,7 @@ export default function StrategyBuilder() {
     setActiveStrategyId(s.id)
     setStrategyName(s.name)
     setCode(s.code ?? DEFAULT_STRATEGY_CODE)
-    setSelectedInstrument(s.exchange && s.tradingsymbol ? { exchange: s.exchange, tradingsymbol: s.tradingsymbol } : null)
+    setSelectedInstrument(s.exchange && s.tradingsymbol ? { exchange: s.exchange, tradingsymbol: s.tradingsymbol, instrumentToken: s.instrumentToken ?? 0 } : null)
     setInstrumentSearch('')
     setDirty(false)
   }, [])
@@ -153,6 +153,7 @@ export default function StrategyBuilder() {
       type: 'code',
       exchange: selectedInstrument?.exchange ?? null,
       tradingsymbol: selectedInstrument?.tradingsymbol ?? null,
+      instrumentToken: selectedInstrument?.instrumentToken ?? null,
     }
     if (activeStrategyId) {
       await updateStrategy(activeStrategyId, payload)
@@ -282,7 +283,7 @@ export default function StrategyBuilder() {
                         key={`${inst.exchange}-${inst.tradingsymbol}`}
                         className="w-full text-left px-3 py-1.5 hover:bg-accent text-xs flex items-center justify-between"
                         onClick={() => {
-                          setSelectedInstrument({ exchange: inst.exchange, tradingsymbol: inst.tradingsymbol })
+                          setSelectedInstrument({ exchange: inst.exchange, tradingsymbol: inst.tradingsymbol, instrumentToken: inst.instrumentToken })
                           setInstrumentSearch('')
                           setShowInstrumentDropdown(false)
                           setDirty(true)

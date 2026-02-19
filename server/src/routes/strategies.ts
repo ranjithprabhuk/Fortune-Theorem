@@ -47,6 +47,7 @@ export const strategyRoutes = new Elysia({ prefix: '/api/strategies' })
       visualDefinition: body.visualDefinition ?? null,
       parametersSchema: body.parametersSchema ?? null,
       parametersValues: body.parametersValues ?? null,
+      instrumentToken: body.instrumentToken ?? null,
       exchange: body.exchange as any ?? null,
       tradingsymbol: body.tradingsymbol ?? null,
       folder: body.folder ?? 'default',
@@ -66,6 +67,7 @@ export const strategyRoutes = new Elysia({ prefix: '/api/strategies' })
       visualDefinition: t.Optional(t.Any()),
       parametersSchema: t.Optional(t.Any()),
       parametersValues: t.Optional(t.Any()),
+      instrumentToken: t.Optional(t.Nullable(t.Number())),
       exchange: t.Optional(t.String()),
       tradingsymbol: t.Optional(t.String()),
       folder: t.Optional(t.String()),
@@ -89,6 +91,7 @@ export const strategyRoutes = new Elysia({ prefix: '/api/strategies' })
     if (body.visualDefinition !== undefined) updates.visualDefinition = body.visualDefinition
     if (body.parametersSchema !== undefined) updates.parametersSchema = body.parametersSchema
     if (body.parametersValues !== undefined) updates.parametersValues = body.parametersValues
+    if (body.instrumentToken !== undefined) updates.instrumentToken = body.instrumentToken
     if (body.exchange !== undefined) updates.exchange = body.exchange
     if (body.tradingsymbol !== undefined) updates.tradingsymbol = body.tradingsymbol
     if (body.folder !== undefined) updates.folder = body.folder
@@ -110,6 +113,7 @@ export const strategyRoutes = new Elysia({ prefix: '/api/strategies' })
       visualDefinition: t.Optional(t.Any()),
       parametersSchema: t.Optional(t.Any()),
       parametersValues: t.Optional(t.Any()),
+      instrumentToken: t.Optional(t.Nullable(t.Number())),
       exchange: t.Optional(t.Nullable(t.String())),
       tradingsymbol: t.Optional(t.Nullable(t.String())),
       folder: t.Optional(t.String()),
