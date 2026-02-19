@@ -1,6 +1,6 @@
 import { Elysia, t } from 'elysia'
 import { db } from '../db/client'
-import { strategies, strategyVersions } from '../db/schema'
+import { strategies, strategyVersions, instruments } from '../db/schema'
 import { eq, desc, ilike, and } from 'drizzle-orm'
 import { strategyOrchestrator } from '../engine/strategy/orchestrator'
 
@@ -39,6 +39,16 @@ export const strategyRoutes = new Elysia({ prefix: '/api/strategies' })
 
   // Create strategy
   .post('/', async ({ body }) => {
+    // Resolve Zerodha instrument token to DB instrument id (FK)
+    let instrumentId: number | null = null
+    if (body.instrumentToken) {
+      const [inst] = await db.select({ id: instruments.id })
+        .from(instruments)
+        .where(eq(instruments.instrumentToken, body.instrumentToken))
+        .limit(1)
+      instrumentId = inst?.id ?? null
+    }
+
     const [row] = await db.insert(strategies).values({
       name: body.name,
       description: body.description ?? null,
@@ -47,7 +57,7 @@ export const strategyRoutes = new Elysia({ prefix: '/api/strategies' })
       visualDefinition: body.visualDefinition ?? null,
       parametersSchema: body.parametersSchema ?? null,
       parametersValues: body.parametersValues ?? null,
-      instrumentToken: body.instrumentToken ?? null,
+      instrumentToken: instrumentId,
       exchange: body.exchange as any ?? null,
       tradingsymbol: body.tradingsymbol ?? null,
       folder: body.folder ?? 'default',
@@ -91,7 +101,17 @@ export const strategyRoutes = new Elysia({ prefix: '/api/strategies' })
     if (body.visualDefinition !== undefined) updates.visualDefinition = body.visualDefinition
     if (body.parametersSchema !== undefined) updates.parametersSchema = body.parametersSchema
     if (body.parametersValues !== undefined) updates.parametersValues = body.parametersValues
-    if (body.instrumentToken !== undefined) updates.instrumentToken = body.instrumentToken
+    if (body.instrumentToken !== undefined) {
+      if (body.instrumentToken) {
+        const [inst] = await db.select({ id: instruments.id })
+          .from(instruments)
+          .where(eq(instruments.instrumentToken, body.instrumentToken))
+          .limit(1)
+        updates.instrumentToken = inst?.id ?? null
+      } else {
+        updates.instrumentToken = null
+      }
+    }
     if (body.exchange !== undefined) updates.exchange = body.exchange
     if (body.tradingsymbol !== undefined) updates.tradingsymbol = body.tradingsymbol
     if (body.folder !== undefined) updates.folder = body.folder
