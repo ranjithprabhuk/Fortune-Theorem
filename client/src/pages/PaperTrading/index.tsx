@@ -9,22 +9,6 @@ import { useTickStore } from '@/stores/tickStore'
 import { api } from '@/services/api'
 import EquityCurveChart from '@/components/charts/EquityCurveChart'
 
-const MOCK_PORTFOLIO = {
-  startingCapital: 1000000, cashBalance: 875420.50, currentValue: 1042350.75,
-  todayPnl: 8750.25, overallPnl: 42350.75, overallReturnPct: 4.24,
-}
-
-function generateEquity() {
-  const data = []
-  let v = 1000000
-  for (let d = 0; d < 30; d++) {
-    v += (Math.random() - 0.42) * 5000
-    data.push({ day: `Day ${d + 1}`, value: Math.round(v) })
-  }
-  return data
-}
-const MOCK_EQUITY = generateEquity()
-
 interface PaperStatus {
   running: boolean
   positions: Record<string, { symbol: string; side: string; qty: number; avgPrice: number; currentPrice: number; pnl: number }>
@@ -33,19 +17,29 @@ interface PaperStatus {
   totalPnl: number
 }
 
+interface EquityPoint {
+  timestamp: string
+  equity: number
+}
+
 export default function PaperTrading() {
   const [tab, setTab] = useState<'positions' | 'orders' | 'trades'>('positions')
   const navigate = useNavigate()
-  const { positions, orders, trades, fetchPositions, fetchOrders, fetchTrades, cancelOrder, closePosition } = useTradeStore()
+  const { positions, orders, trades, portfolio, fetchPositions, fetchOrders, fetchTrades, fetchPortfolio, cancelOrder, closePosition } = useTradeStore()
   const { ticks, subscribe, unsubscribe } = useTickStore()
   const [paperStatus, setPaperStatus] = useState<PaperStatus | null>(null)
+  const [equityCurve, setEquityCurve] = useState<EquityPoint[]>([])
 
   useEffect(() => {
     fetchPositions({ mode: 'paper' })
     fetchOrders({ mode: 'paper' })
     fetchTrades({ mode: 'paper' })
+    fetchPortfolio('paper')
     api.get<PaperStatus>('/paper/status').then(res => {
       if (res.data) setPaperStatus(res.data)
+    })
+    api.get<EquityPoint[]>('/portfolio/equity-curve?mode=paper').then(res => {
+      if (res.data && Array.isArray(res.data)) setEquityCurve(res.data)
     })
   }, [])
 
@@ -57,17 +51,24 @@ export default function PaperTrading() {
     return () => { if (tokens.length > 0) unsubscribe(tokens) }
   }, [positions.length])
 
-  const p = paperStatus ? {
+  // Derive portfolio summary from either paper status or portfolio overview
+  const pf = paperStatus ? {
     startingCapital: paperStatus.startingCapital,
     cashBalance: paperStatus.cash,
     currentValue: paperStatus.cash + Object.values(paperStatus.positions).reduce((s, pos) => s + pos.currentPrice * pos.qty, 0),
     todayPnl: paperStatus.totalPnl,
     overallPnl: paperStatus.totalPnl,
-    overallReturnPct: (paperStatus.totalPnl / paperStatus.startingCapital) * 100,
-  } : MOCK_PORTFOLIO
+    overallReturnPct: paperStatus.startingCapital > 0 ? (paperStatus.totalPnl / paperStatus.startingCapital) * 100 : 0,
+  } : portfolio ? {
+    startingCapital: 0,
+    cashBalance: 0,
+    currentValue: portfolio.positionsValue,
+    todayPnl: portfolio.netPnl,
+    overallPnl: portfolio.netPnl,
+    overallReturnPct: 0,
+  } : null
 
-  const positionsList = positions.length > 0 ? positions.map(pos => {
-    // Use live tick LTP if available, fall back to stored price
+  const positionsList = positions.map(pos => {
     const liveTick = pos.instrumentToken != null ? ticks.get(pos.instrumentToken) : undefined
     const ltp = liveTick?.ltp ?? parseFloat(pos.currentPrice ?? pos.averageEntryPrice)
     const avgPrice = parseFloat(pos.averageEntryPrice)
@@ -75,22 +76,20 @@ export default function PaperTrading() {
     const side = pos.side === 'BUY' ? 1 : -1
     const pnl = (ltp - avgPrice) * qty * side
     return {
-    symbol: pos.tradingsymbol,
-    exchange: pos.exchange,
-    product: pos.productType,
-    qty,
-    avgPrice,
-    ltp,
-    pnl,
-    pnlPct: avgPrice ? ((ltp - avgPrice) / avgPrice) * 100 * side : 0,
-    dayChange: liveTick?.change ?? 0,
-    id: pos.id,
-  }}) : [
-    { symbol: 'NIFTY24FEB FUT', exchange: 'NFO', product: 'NRML', qty: 50, avgPrice: 22180, ltp: 22350.50, pnl: 8525.00, pnlPct: 0.77, dayChange: 125.50, id: 0 },
-    { symbol: 'BANKNIFTY24FEB 48000CE', exchange: 'NFO', product: 'NRML', qty: -25, avgPrice: 450.00, ltp: 380.25, pnl: 1743.75, pnlPct: 15.5, dayChange: -45.75, id: 0 },
-  ]
+      symbol: pos.tradingsymbol,
+      exchange: pos.exchange,
+      product: pos.productType,
+      qty,
+      avgPrice,
+      ltp,
+      pnl,
+      pnlPct: avgPrice ? ((ltp - avgPrice) / avgPrice) * 100 * side : 0,
+      dayChange: liveTick?.change ?? 0,
+      id: pos.id,
+    }
+  })
 
-  const ordersList = orders.length > 0 ? orders.map(o => ({
+  const ordersList = orders.map(o => ({
     id: o.brokerOrderId ?? `P${o.id.toString().padStart(3, '0')}`,
     time: new Date(o.placedAt).toLocaleTimeString('en-IN', { hour12: false }),
     symbol: o.tradingsymbol,
@@ -101,11 +100,7 @@ export default function PaperTrading() {
     price: parseFloat(o.price ?? '0'),
     status: o.status as 'COMPLETE' | 'PENDING',
     dbId: o.id,
-  })) : [
-    { id: 'P001', time: '14:32:15', symbol: 'NIFTY24FEB FUT', side: 'BUY', type: 'MARKET', qty: 50, filledQty: 50, price: 0, status: 'COMPLETE' as const, dbId: 0 },
-    { id: 'P002', time: '13:45:00', symbol: 'BANKNIFTY24FEB 48000CE', side: 'SELL', type: 'LIMIT', qty: 25, filledQty: 25, price: 450.00, status: 'COMPLETE' as const, dbId: 0 },
-    { id: 'P003', time: '10:15:30', symbol: 'NIFTY24FEB 23500PE', side: 'BUY', type: 'SL-LMT', qty: 50, filledQty: 0, price: 95.00, status: 'PENDING' as const, dbId: 0 },
-  ]
+  }))
 
   return (
     <div className="p-4 space-y-4">
@@ -122,23 +117,35 @@ export default function PaperTrading() {
           </div>
           <Button size="sm" onClick={() => navigate('/live-trading')}>Go Live</Button>
         </div>
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
-          <div><p className="text-xs text-muted-foreground">Starting Capital</p><p className="text-lg font-bold">₹{formatINR(p.startingCapital)}</p></div>
-          <div><p className="text-xs text-muted-foreground">Cash Balance</p><p className="text-lg font-bold">₹{formatINR(p.cashBalance)}</p></div>
-          <div><p className="text-xs text-muted-foreground">Current Value</p><p className="text-lg font-bold">₹{formatINR(p.currentValue)}</p></div>
-          <div><p className="text-xs text-muted-foreground">Today's P&L</p><p className={`text-lg font-bold ${pnlColor(p.todayPnl)}`}>{p.todayPnl > 0 ? '+' : ''}₹{formatINR(p.todayPnl)}</p></div>
-          <div><p className="text-xs text-muted-foreground">Overall P&L</p><p className={`text-lg font-bold ${pnlColor(p.overallPnl)}`}>{p.overallPnl > 0 ? '+' : ''}₹{formatINR(p.overallPnl)} ({formatPct(p.overallReturnPct)})</p></div>
-        </div>
+        {pf ? (
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+            <div><p className="text-xs text-muted-foreground">Starting Capital</p><p className="text-lg font-bold">₹{formatINR(pf.startingCapital)}</p></div>
+            <div><p className="text-xs text-muted-foreground">Cash Balance</p><p className="text-lg font-bold">₹{formatINR(pf.cashBalance)}</p></div>
+            <div><p className="text-xs text-muted-foreground">Current Value</p><p className="text-lg font-bold">₹{formatINR(pf.currentValue)}</p></div>
+            <div><p className="text-xs text-muted-foreground">Today's P&L</p><p className={`text-lg font-bold ${pnlColor(pf.todayPnl)}`}>{pf.todayPnl > 0 ? '+' : ''}₹{formatINR(pf.todayPnl)}</p></div>
+            <div><p className="text-xs text-muted-foreground">Overall P&L</p><p className={`text-lg font-bold ${pnlColor(pf.overallPnl)}`}>{pf.overallPnl > 0 ? '+' : ''}₹{formatINR(pf.overallPnl)} ({formatPct(pf.overallReturnPct)})</p></div>
+          </div>
+        ) : (
+          <div className="text-center py-4 text-sm text-muted-foreground">
+            No paper trading data yet. Deploy a strategy in paper mode to begin.
+          </div>
+        )}
       </div>
 
       <Card>
         <CardHeader className="pb-2"><CardTitle className="text-base">Equity Curve</CardTitle></CardHeader>
         <CardContent>
-          <EquityCurveChart
-            data={MOCK_EQUITY.map((d, i) => ({ timestamp: new Date(Date.now() - (MOCK_EQUITY.length - i) * 86400000).toISOString(), equity: d.value }))}
-            height={200}
-            initialCapital={p.startingCapital}
-          />
+          {equityCurve.length > 0 ? (
+            <EquityCurveChart
+              data={equityCurve}
+              height={200}
+              initialCapital={pf?.startingCapital ?? 0}
+            />
+          ) : (
+            <div className="h-[200px] flex items-center justify-center text-sm text-muted-foreground">
+              Equity curve will appear as trades are executed
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -152,57 +159,65 @@ export default function PaperTrading() {
         </CardHeader>
         <CardContent>
           {tab === 'positions' && (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead><tr className="border-b border-border text-xs text-muted-foreground">
-                  <th className="text-left py-2 px-2">Symbol</th><th className="text-left py-2 px-2">Exchange</th><th className="text-right py-2 px-2">Qty</th>
-                  <th className="text-right py-2 px-2">Avg Price</th><th className="text-right py-2 px-2">LTP</th><th className="text-right py-2 px-2">P&L</th>
-                  <th className="text-right py-2 px-2">P&L %</th><th className="text-center py-2 px-2">Action</th>
-                </tr></thead>
-                <tbody>{positionsList.map(pos => (
-                  <tr key={pos.symbol} className="border-b border-border/50">
-                    <td className="py-2 px-2 text-xs font-medium">{pos.symbol}</td>
-                    <td className="py-2 px-2 text-xs">{pos.exchange}</td>
-                    <td className={`py-2 px-2 text-xs text-right ${pos.qty > 0 ? 'text-green-500' : 'text-red-500'}`}>{pos.qty}</td>
-                    <td className="py-2 px-2 text-xs text-right">₹{formatINR(pos.avgPrice)}</td>
-                    <td className="py-2 px-2 text-xs text-right">₹{formatINR(pos.ltp)}</td>
-                    <td className={`py-2 px-2 text-xs text-right font-medium ${pnlColor(pos.pnl)}`}>{pos.pnl > 0 ? '+' : ''}₹{formatINR(pos.pnl)}</td>
-                    <td className={`py-2 px-2 text-xs text-right ${pnlColor(pos.pnlPct)}`}>{formatPct(pos.pnlPct)}</td>
-                    <td className="py-2 px-2 text-center">
-                      <Button variant="outline" size="sm" className="h-6 text-[10px]" onClick={() => pos.id && closePosition(pos.id)}>Close</Button>
-                    </td>
-                  </tr>
-                ))}</tbody>
-              </table>
-            </div>
+            positionsList.length === 0 ? (
+              <div className="text-center py-8 text-muted-foreground text-sm">No open positions</div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead><tr className="border-b border-border text-xs text-muted-foreground">
+                    <th className="text-left py-2 px-2">Symbol</th><th className="text-left py-2 px-2">Exchange</th><th className="text-right py-2 px-2">Qty</th>
+                    <th className="text-right py-2 px-2">Avg Price</th><th className="text-right py-2 px-2">LTP</th><th className="text-right py-2 px-2">P&L</th>
+                    <th className="text-right py-2 px-2">P&L %</th><th className="text-center py-2 px-2">Action</th>
+                  </tr></thead>
+                  <tbody>{positionsList.map(pos => (
+                    <tr key={pos.symbol} className="border-b border-border/50">
+                      <td className="py-2 px-2 text-xs font-medium">{pos.symbol}</td>
+                      <td className="py-2 px-2 text-xs">{pos.exchange}</td>
+                      <td className={`py-2 px-2 text-xs text-right ${pos.qty > 0 ? 'text-green-500' : 'text-red-500'}`}>{pos.qty}</td>
+                      <td className="py-2 px-2 text-xs text-right">₹{formatINR(pos.avgPrice)}</td>
+                      <td className="py-2 px-2 text-xs text-right">₹{formatINR(pos.ltp)}</td>
+                      <td className={`py-2 px-2 text-xs text-right font-medium ${pnlColor(pos.pnl)}`}>{pos.pnl > 0 ? '+' : ''}₹{formatINR(pos.pnl)}</td>
+                      <td className={`py-2 px-2 text-xs text-right ${pnlColor(pos.pnlPct)}`}>{formatPct(pos.pnlPct)}</td>
+                      <td className="py-2 px-2 text-center">
+                        <Button variant="outline" size="sm" className="h-6 text-[10px]" onClick={() => pos.id && closePosition(pos.id)}>Close</Button>
+                      </td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div>
+            )
           )}
           {tab === 'orders' && (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead><tr className="border-b border-border text-xs text-muted-foreground">
-                  <th className="text-left py-2 px-2">ID</th><th className="text-left py-2 px-2">Time</th><th className="text-left py-2 px-2">Symbol</th>
-                  <th className="text-left py-2 px-2">Side</th><th className="text-left py-2 px-2">Type</th><th className="text-right py-2 px-2">Qty</th>
-                  <th className="text-right py-2 px-2">Price</th><th className="text-left py-2 px-2">Status</th><th className="text-center py-2 px-2">Action</th>
-                </tr></thead>
-                <tbody>{ordersList.map(o => (
-                  <tr key={o.id} className="border-b border-border/50">
-                    <td className="py-2 px-2 text-xs text-muted-foreground">{o.id}</td>
-                    <td className="py-2 px-2 text-xs">{o.time}</td>
-                    <td className="py-2 px-2 text-xs font-medium">{o.symbol}</td>
-                    <td className="py-2 px-2"><span className={`text-xs font-medium ${o.side === 'BUY' ? 'text-green-500' : 'text-red-500'}`}>{o.side}</span></td>
-                    <td className="py-2 px-2 text-xs">{o.type}</td>
-                    <td className="py-2 px-2 text-xs text-right">{o.qty}</td>
-                    <td className="py-2 px-2 text-xs text-right">{o.price > 0 ? `₹${formatINR(o.price)}` : 'MKT'}</td>
-                    <td className="py-2 px-2"><Badge variant="outline" className={`text-[10px] py-0 h-5 ${o.status === 'COMPLETE' ? 'text-green-500 border-green-500/30' : 'text-yellow-500 border-yellow-500/30'}`}>{o.status}</Badge></td>
-                    <td className="py-2 px-2 text-center">
-                      {o.status === 'PENDING' && o.dbId > 0 && (
-                        <Button variant="outline" size="sm" className="h-6 text-[10px]" onClick={() => cancelOrder(o.dbId)}>Cancel</Button>
-                      )}
-                    </td>
-                  </tr>
-                ))}</tbody>
-              </table>
-            </div>
+            ordersList.length === 0 ? (
+              <div className="text-center py-8 text-muted-foreground text-sm">No orders placed yet</div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead><tr className="border-b border-border text-xs text-muted-foreground">
+                    <th className="text-left py-2 px-2">ID</th><th className="text-left py-2 px-2">Time</th><th className="text-left py-2 px-2">Symbol</th>
+                    <th className="text-left py-2 px-2">Side</th><th className="text-left py-2 px-2">Type</th><th className="text-right py-2 px-2">Qty</th>
+                    <th className="text-right py-2 px-2">Price</th><th className="text-left py-2 px-2">Status</th><th className="text-center py-2 px-2">Action</th>
+                  </tr></thead>
+                  <tbody>{ordersList.map(o => (
+                    <tr key={o.id} className="border-b border-border/50">
+                      <td className="py-2 px-2 text-xs text-muted-foreground">{o.id}</td>
+                      <td className="py-2 px-2 text-xs">{o.time}</td>
+                      <td className="py-2 px-2 text-xs font-medium">{o.symbol}</td>
+                      <td className="py-2 px-2"><span className={`text-xs font-medium ${o.side === 'BUY' ? 'text-green-500' : 'text-red-500'}`}>{o.side}</span></td>
+                      <td className="py-2 px-2 text-xs">{o.type}</td>
+                      <td className="py-2 px-2 text-xs text-right">{o.qty}</td>
+                      <td className="py-2 px-2 text-xs text-right">{o.price > 0 ? `₹${formatINR(o.price)}` : 'MKT'}</td>
+                      <td className="py-2 px-2"><Badge variant="outline" className={`text-[10px] py-0 h-5 ${o.status === 'COMPLETE' ? 'text-green-500 border-green-500/30' : 'text-yellow-500 border-yellow-500/30'}`}>{o.status}</Badge></td>
+                      <td className="py-2 px-2 text-center">
+                        {o.status === 'PENDING' && o.dbId > 0 && (
+                          <Button variant="outline" size="sm" className="h-6 text-[10px]" onClick={() => cancelOrder(o.dbId)}>Cancel</Button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div>
+            )
           )}
           {tab === 'trades' && (
             trades.length > 0 ? (

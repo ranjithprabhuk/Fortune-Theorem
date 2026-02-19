@@ -1,6 +1,6 @@
 import { Elysia, t } from 'elysia'
 import { db } from '../db/client'
-import { trades, orders, positions, portfolioSnapshots } from '../db/schema'
+import { trades, orders, positions, portfolioSnapshots, strategies } from '../db/schema'
 import { eq, desc, and, gte, lte, sql } from 'drizzle-orm'
 
 export const tradeRoutes = new Elysia({ prefix: '/api/trades' })
@@ -117,6 +117,158 @@ export const tradeRoutes = new Elysia({ prefix: '/api/trades' })
     query: t.Object({
       mode: t.Optional(t.String()),
       strategyId: t.Optional(t.String()),
+      from: t.Optional(t.String()),
+      to: t.Optional(t.String()),
+    }),
+  })
+
+  // Daily P&L aggregation
+  .get('/daily-pnl', async ({ query }) => {
+    const conditions = [eq(trades.status, 'closed')]
+    if (query.mode) conditions.push(eq(trades.mode, query.mode as any))
+    if (query.strategyId) conditions.push(eq(trades.strategyId, Number(query.strategyId)))
+    if (query.from) conditions.push(gte(trades.exitTime, new Date(query.from)))
+    if (query.to) conditions.push(lte(trades.exitTime, new Date(query.to)))
+
+    const rows = await db.select({
+      date: sql<string>`date(${trades.exitTime})`,
+      pnl: sql<number>`coalesce(sum(${trades.pnl}::numeric), 0)`,
+      fees: sql<number>`coalesce(sum(${trades.fees}::numeric), 0)`,
+      trades: sql<number>`count(*)`,
+    })
+    .from(trades)
+    .where(and(...conditions))
+    .groupBy(sql`date(${trades.exitTime})`)
+    .orderBy(sql`date(${trades.exitTime})`)
+
+    return {
+      success: true,
+      data: rows.map(r => ({
+        date: r.date,
+        pnl: Number(r.pnl),
+        fees: Number(r.fees),
+        netPnl: Number(r.pnl) - Number(r.fees),
+        trades: Number(r.trades),
+      })),
+    }
+  }, {
+    query: t.Object({
+      mode: t.Optional(t.String()),
+      strategyId: t.Optional(t.String()),
+      from: t.Optional(t.String()),
+      to: t.Optional(t.String()),
+    }),
+  })
+
+  // P&L by strategy
+  .get('/by-strategy', async ({ query }) => {
+    const conditions = [eq(trades.status, 'closed')]
+    if (query.mode) conditions.push(eq(trades.mode, query.mode as any))
+    if (query.from) conditions.push(gte(trades.exitTime, new Date(query.from)))
+    if (query.to) conditions.push(lte(trades.exitTime, new Date(query.to)))
+
+    const rows = await db.select({
+      strategyId: trades.strategyId,
+      strategyName: strategies.name,
+      pnl: sql<number>`coalesce(sum(${trades.pnl}::numeric), 0)`,
+      fees: sql<number>`coalesce(sum(${trades.fees}::numeric), 0)`,
+      trades: sql<number>`count(*)`,
+      wins: sql<number>`count(*) filter (where ${trades.pnl}::numeric > 0)`,
+    })
+    .from(trades)
+    .leftJoin(strategies, eq(trades.strategyId, strategies.id))
+    .where(and(...conditions))
+    .groupBy(trades.strategyId, strategies.name)
+
+    return {
+      success: true,
+      data: rows.map(r => ({
+        strategyId: r.strategyId,
+        name: r.strategyName ?? `Strategy #${r.strategyId}`,
+        pnl: Number(r.pnl),
+        fees: Number(r.fees),
+        netPnl: Number(r.pnl) - Number(r.fees),
+        trades: Number(r.trades),
+        winRate: Number(r.trades) > 0 ? Math.round((Number(r.wins) / Number(r.trades)) * 10000) / 100 : 0,
+      })),
+    }
+  }, {
+    query: t.Object({
+      mode: t.Optional(t.String()),
+      from: t.Optional(t.String()),
+      to: t.Optional(t.String()),
+    }),
+  })
+
+  // P&L by exchange/segment
+  .get('/by-segment', async ({ query }) => {
+    const conditions = [eq(trades.status, 'closed')]
+    if (query.mode) conditions.push(eq(trades.mode, query.mode as any))
+    if (query.from) conditions.push(gte(trades.exitTime, new Date(query.from)))
+    if (query.to) conditions.push(lte(trades.exitTime, new Date(query.to)))
+
+    const rows = await db.select({
+      exchange: trades.exchange,
+      pnl: sql<number>`coalesce(sum(${trades.pnl}::numeric), 0)`,
+      fees: sql<number>`coalesce(sum(${trades.fees}::numeric), 0)`,
+      trades: sql<number>`count(*)`,
+    })
+    .from(trades)
+    .where(and(...conditions))
+    .groupBy(trades.exchange)
+
+    return {
+      success: true,
+      data: rows.map(r => ({
+        segment: r.exchange === 'NFO' ? 'F&O' : r.exchange === 'NSE' ? 'Equity' : r.exchange === 'BSE' ? 'BSE Equity' : r.exchange,
+        exchange: r.exchange,
+        pnl: Number(r.pnl),
+        fees: Number(r.fees),
+        trades: Number(r.trades),
+      })),
+    }
+  }, {
+    query: t.Object({
+      mode: t.Optional(t.String()),
+      from: t.Optional(t.String()),
+      to: t.Optional(t.String()),
+    }),
+  })
+
+  // Charges breakdown
+  .get('/charges-breakdown', async ({ query }) => {
+    const conditions = [eq(trades.status, 'closed')]
+    if (query.mode) conditions.push(eq(trades.mode, query.mode as any))
+    if (query.from) conditions.push(gte(trades.exitTime, new Date(query.from)))
+    if (query.to) conditions.push(lte(trades.exitTime, new Date(query.to)))
+
+    const [agg] = await db.select({
+      totalFees: sql<number>`coalesce(sum(${trades.fees}::numeric), 0)`,
+      totalTurnover: sql<number>`coalesce(sum(abs(${trades.entryPrice}::numeric * ${trades.quantity})), 0)`,
+      trades: sql<number>`count(*)`,
+    })
+    .from(trades)
+    .where(and(...conditions))
+
+    const totalFees = Number(agg.totalFees)
+    const totalTurnover = Number(agg.totalTurnover)
+
+    // Approximate breakdown based on Indian market standard rates
+    return {
+      success: true,
+      data: {
+        brokerage: Math.round(totalFees * 0.30 * 100) / 100,
+        stt: Math.round(totalTurnover * 0.000625 * 100) / 100,
+        exchangeTxn: Math.round(totalTurnover * 0.0000345 * 100) / 100,
+        sebi: Math.round(totalTurnover * 0.000001 * 100) / 100,
+        stampDuty: Math.round(totalTurnover * 0.00003 * 100) / 100,
+        gst: Math.round(totalFees * 0.30 * 0.18 * 100) / 100,
+        total: totalFees,
+      },
+    }
+  }, {
+    query: t.Object({
+      mode: t.Optional(t.String()),
       from: t.Optional(t.String()),
       to: t.Optional(t.String()),
     }),
