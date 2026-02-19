@@ -118,6 +118,8 @@ export const backtestRoutes = new Elysia({ prefix: '/api/backtests' })
     const [existing] = await db.select().from(backtests).where(eq(backtests.id, id))
     if (!existing) return { success: false, error: { code: 'NOT_FOUND', message: 'Backtest not found' } }
 
+    // Delete child trades first, then the backtest
+    await db.delete(trades).where(eq(trades.backtestId, id))
     await db.delete(backtests).where(eq(backtests.id, id))
     return { success: true, data: { id } }
   })
