@@ -2,6 +2,7 @@ import { Elysia, t } from 'elysia'
 import { db } from '../db/client'
 import { aiConversations } from '../db/schema'
 import { eq, desc } from 'drizzle-orm'
+import { log } from '../utils/logger'
 
 export const aiRoutes = new Elysia({ prefix: '/api/ai' })
 
@@ -72,6 +73,99 @@ export const aiRoutes = new Elysia({ prefix: '/api/ai' })
     await db.delete(aiConversations).where(eq(aiConversations.id, id))
     return { success: true, data: { id } }
   })
+
+  // Generate strategy code using Claude CLI
+  .post('/generate-strategy', async ({ body }) => {
+    const { description, instrument, strategyType } = body
+
+    const systemPrompt = STRATEGY_SYSTEM_PROMPT
+    const userPrompt = [
+      `Generate a trading strategy with the following requirements:`,
+      ``,
+      `Description: ${description}`,
+      instrument ? `Instrument: ${instrument}` : '',
+      strategyType ? `Strategy Type: ${strategyType}` : '',
+      ``,
+      `Return ONLY the JavaScript code. No markdown fences, no explanation before or after the code.`,
+    ].filter(Boolean).join('\n')
+
+    try {
+      const code = await callClaude(systemPrompt, userPrompt)
+      return { success: true, data: { code } }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'AI generation failed'
+      log.error(`[AI] Strategy generation error: ${msg}`)
+      return { success: false, error: { code: 'AI_ERROR', message: msg } }
+    }
+  }, {
+    body: t.Object({
+      description: t.String(),
+      instrument: t.Optional(t.String()),
+      strategyType: t.Optional(t.String()),
+    }),
+  })
+
+
+const STRATEGY_SYSTEM_PROMPT = `You are an expert algorithmic trading strategy developer for the Indian stock markets (NSE Equity & F&O).
+
+You write strategy code in JavaScript for the Fortune Theorem platform.
+
+The strategy runtime provides a context object \`ctx\` with:
+- Price arrays: ctx.open, ctx.high, ctx.low, ctx.close, ctx.volume (most recent last)
+- Indicators: ctx.sma(period), ctx.ema(period), ctx.rsi(period), ctx.atr(period), ctx.bbands(period, stddev), ctx.macd(fast, slow, signal), ctx.supertrend(period, multiplier)
+- Crossover helpers: ctx.crossover(seriesA, seriesB), ctx.crossunder(seriesA, seriesB)
+- Position: ctx.position = { side: 'FLAT'|'BUY'|'SELL', quantity, averagePrice, unrealizedPnl }
+- Order actions: ctx.buy(qty), ctx.sell(qty), ctx.closePosition()
+- Stop loss / target: ctx.setStopLoss(price), ctx.setTarget(price), ctx.setTrailingStop(points)
+- Logging: ctx.log(message)
+- Time: ctx.timestamp (current bar time as ISO string), ctx.dayOfWeek (0=Sun..6=Sat)
+
+Strategy structure:
+\`\`\`
+const name = "Strategy Name"
+
+function onBar(ctx) {
+  // Your logic here
+}
+\`\`\`
+
+Rules:
+- Always define \`const name\` and \`function onBar(ctx)\`
+- Use proper risk management (stop loss, position sizing)
+- Add ctx.log() calls for important signals
+- Keep code clean, well-commented, and production-ready
+- Only return the JavaScript code, no markdown fences`
+
+
+async function callClaude(systemPrompt: string, userPrompt: string): Promise<string> {
+  const cliPath = process.env.CLAUDE_CLI_PATH || 'claude'
+
+  const proc = Bun.spawn([cliPath, '--print', '--system-prompt', systemPrompt, userPrompt], {
+    stdout: 'pipe',
+    stderr: 'pipe',
+    env: { ...process.env, TERM: 'dumb' },
+  })
+
+  const [stdout, stderr] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+  ])
+
+  const exitCode = await proc.exited
+
+  if (exitCode !== 0) {
+    log.error(`[AI] Claude CLI exited with ${exitCode}: ${stderr.slice(0, 500)}`)
+    throw new Error(`Claude CLI failed (exit ${exitCode}): ${stderr.slice(0, 200)}`)
+  }
+
+  // Strip markdown code fences if present
+  let code = stdout.trim()
+  if (code.startsWith('```')) {
+    code = code.replace(/^```(?:javascript|js)?\n?/, '').replace(/\n?```$/, '')
+  }
+
+  return code
+}
 
 
 function generateAIResponse(userMessage: string): string {

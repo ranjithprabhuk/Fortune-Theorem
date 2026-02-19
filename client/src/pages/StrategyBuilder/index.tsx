@@ -96,6 +96,88 @@ function onBar(ctx) {
 
 type BuilderMode = 'visual' | 'code' | 'ai'
 
+function AiStrategyPanel({ instrument, onGenerated }: {
+  instrument: string
+  onGenerated: (code: string, name?: string) => void
+}) {
+  const [prompt, setPrompt] = useState('')
+  const [strategyType, setStrategyType] = useState('Intraday')
+  const [generating, setGenerating] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function handleGenerate() {
+    if (!prompt.trim()) return
+    setGenerating(true)
+    setError(null)
+    try {
+      const res = await api.post<{ code: string }>('/ai/generate-strategy', {
+        description: prompt,
+        instrument: instrument || undefined,
+        strategyType,
+      })
+      if (res.data?.code) {
+        // Try to extract name from generated code
+        const nameMatch = res.data.code.match(/const\s+name\s*=\s*["'](.+?)["']/)
+        onGenerated(res.data.code, nameMatch?.[1])
+      } else {
+        setError(res.error?.message ?? 'No code returned')
+      }
+    } catch {
+      setError('Failed to connect to AI service')
+    }
+    setGenerating(false)
+  }
+
+  return (
+    <div className="flex-1 p-6 max-w-2xl mx-auto space-y-4">
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">AI Strategy Generator</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="space-y-2">
+            <Label>Describe your strategy</Label>
+            <textarea
+              className="w-full h-32 rounded-md border border-input bg-background px-3 py-2 text-sm resize-none"
+              placeholder="e.g., Create a NIFTY intraday strategy using RSI and EMA crossover. Buy when RSI crosses above 30 and fast EMA crosses above slow EMA. Exit when RSI crosses below 70 or at 3:15 PM. Use 2% stop loss..."
+              value={prompt}
+              onChange={e => setPrompt(e.target.value)}
+              disabled={generating}
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label className="text-xs">Instrument</Label>
+              <Input className="h-9 text-sm" value={instrument || 'Select in toolbar above'} disabled />
+            </div>
+            <div className="space-y-2">
+              <Label className="text-xs">Strategy Type</Label>
+              <select
+                className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
+                value={strategyType}
+                onChange={e => setStrategyType(e.target.value)}
+                disabled={generating}
+              >
+                <option>Intraday</option>
+                <option>Positional</option>
+                <option>Options</option>
+                <option>Scalping</option>
+              </select>
+            </div>
+          </div>
+          {error && <p className="text-xs text-red-500">{error}</p>}
+          <Button className="w-full" onClick={handleGenerate} disabled={generating || !prompt.trim()}>
+            {generating ? 'Generating...' : 'Generate Strategy with AI'}
+          </Button>
+          {generating && (
+            <p className="text-xs text-muted-foreground text-center">Claude is writing your strategy code. This may take 10-30 seconds...</p>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  )
+}
+
 export default function StrategyBuilder() {
   const [mode, setMode] = useState<BuilderMode>('code')
   const [strategyName, setStrategyName] = useState('Untitled Strategy')
@@ -370,41 +452,15 @@ export default function StrategyBuilder() {
         )}
 
         {mode === 'ai' && (
-          <div className="flex-1 p-6 max-w-2xl mx-auto space-y-4">
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">AI Strategy Generator</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="space-y-2">
-                  <Label>Describe your strategy</Label>
-                  <textarea
-                    className="w-full h-32 rounded-md border border-input bg-background px-3 py-2 text-sm resize-none"
-                    placeholder="e.g., Create a NIFTY options iron condor strategy that sells weekly strangles when VIX is above 15, with stop loss at 50% of premium collected..."
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <Label className="text-xs">Instrument</Label>
-                    <select className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm">
-                      <option>NIFTY 50</option>
-                      <option>BANK NIFTY</option>
-                    </select>
-                  </div>
-                  <div className="space-y-2">
-                    <Label className="text-xs">Strategy Type</Label>
-                    <select className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm">
-                      <option>Intraday</option>
-                      <option>Positional</option>
-                      <option>Options</option>
-                      <option>Scalping</option>
-                    </select>
-                  </div>
-                </div>
-                <Button className="w-full">Generate Strategy with AI</Button>
-              </CardContent>
-            </Card>
-          </div>
+          <AiStrategyPanel
+            instrument={selectedInstrument?.tradingsymbol ?? ''}
+            onGenerated={(generatedCode, generatedName) => {
+              setCode(generatedCode)
+              if (generatedName) setStrategyName(generatedName)
+              setDirty(true)
+              setMode('code')
+            }}
+          />
         )}
 
         {/* Bottom: Validation & Actions */}
