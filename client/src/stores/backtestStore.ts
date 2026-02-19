@@ -21,13 +21,36 @@ export interface BacktestRow {
   createdAt: string
 }
 
+export interface BacktestTradeRow {
+  id: number
+  strategyId: number | null
+  backtestId: number | null
+  mode: string
+  exchange: string
+  tradingsymbol: string
+  side: string
+  quantity: number
+  entryPrice: string
+  exitPrice: string | null
+  entryTime: string
+  exitTime: string | null
+  pnl: string | null
+  pnlPercentage: string | null
+  fees: string
+  status: string
+  exitReason: string | null
+  notes: string | null
+}
+
 interface BacktestState {
   backtests: BacktestRow[]
   current: BacktestRow | null
+  backtestTrades: BacktestTradeRow[]
   loading: boolean
 
   fetchAll: (strategyId?: number) => Promise<void>
   fetchOne: (id: number) => Promise<void>
+  fetchBacktestTrades: (id: number) => Promise<void>
   run: (params: {
     strategyId: number
     startDate: string
@@ -43,6 +66,7 @@ interface BacktestState {
 export const useBacktestStore = create<BacktestState>((set) => ({
   backtests: [],
   current: null,
+  backtestTrades: [],
   loading: false,
 
   fetchAll: async (strategyId) => {
@@ -57,6 +81,15 @@ export const useBacktestStore = create<BacktestState>((set) => ({
   fetchOne: async (id) => {
     const res = await api.get<BacktestRow>(`/backtests/${id}`)
     if (res.data) set({ current: res.data })
+  },
+
+  fetchBacktestTrades: async (id) => {
+    try {
+      const res = await api.get<BacktestTradeRow[]>(`/backtests/${id}/trades`)
+      set({ backtestTrades: res.data ?? [] })
+    } catch {
+      set({ backtestTrades: [] })
+    }
   },
 
   run: async (params) => {
