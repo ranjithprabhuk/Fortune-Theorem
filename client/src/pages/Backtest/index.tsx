@@ -9,7 +9,7 @@ import { useStrategyStore } from '@/stores/strategyStore'
 import EquityCurveChart from '@/components/charts/EquityCurveChart'
 import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
-  BarChart, Bar,
+  BarChart, Bar, Cell,
 } from 'recharts'
 
 type ChartTab = 'equity' | 'drawdown' | 'monthly' | 'distribution'
@@ -22,19 +22,20 @@ interface MetricItem {
 }
 
 function metricsFromResults(r: Record<string, number>): MetricItem[] {
+  const avgMin = r.avgTradeDurationMinutes ?? 0
   return [
-    { label: 'Total Return', value: r.totalReturn ?? 0, fmt: 'inr', good: (r.totalReturn ?? 0) > 0 },
-    { label: 'CAGR', value: r.cagr ?? 0, fmt: 'pct', good: (r.cagr ?? 0) > 0 },
+    { label: 'Total Return', value: r.totalReturnPct ?? 0, fmt: 'pct', good: (r.totalReturnPct ?? 0) > 0 },
+    { label: 'CAGR', value: r.cagrPct ?? 0, fmt: 'pct', good: (r.cagrPct ?? 0) > 0 },
     { label: 'Sharpe Ratio', value: r.sharpeRatio ?? 0, fmt: 'num', good: (r.sharpeRatio ?? 0) > 1 },
-    { label: 'Max Drawdown', value: r.maxDrawdown ?? 0, fmt: 'pct', good: false },
-    { label: 'Win Rate', value: r.winRate ?? 0, fmt: 'pct', good: (r.winRate ?? 0) > 50 },
+    { label: 'Max Drawdown', value: r.maxDrawdownPct ?? 0, fmt: 'pct', good: false },
+    { label: 'Win Rate', value: r.winRatePct ?? 0, fmt: 'pct', good: (r.winRatePct ?? 0) > 50 },
     { label: 'Profit Factor', value: r.profitFactor ?? 0, fmt: 'num', good: (r.profitFactor ?? 0) > 1 },
     { label: 'Total Trades', value: r.totalTrades ?? 0, fmt: 'num', good: null },
-    { label: 'Total Fees', value: r.totalFees ?? 0, fmt: 'inr', good: null },
+    { label: 'Final Equity', value: r.finalEquity ?? 0, fmt: 'inr', good: null },
     { label: 'Sortino Ratio', value: r.sortinoRatio ?? 0, fmt: 'num', good: (r.sortinoRatio ?? 0) > 1 },
-    { label: 'Calmar Ratio', value: r.calmarRatio ?? 0, fmt: 'num', good: (r.calmarRatio ?? 0) > 1 },
-    { label: 'Avg Holding', value: r.avgHoldingMinutes ? `${Math.floor(r.avgHoldingMinutes / 60)}h ${r.avgHoldingMinutes % 60}m` : '--', fmt: 'str', good: null },
-    { label: 'Expectancy', value: r.expectancy ?? 0, fmt: 'inr', good: (r.expectancy ?? 0) > 0 },
+    { label: 'Win / Loss', value: `${r.winningTrades ?? 0} / ${r.losingTrades ?? 0}`, fmt: 'str', good: null },
+    { label: 'Avg Holding', value: avgMin ? `${Math.floor(avgMin / 60)}h ${avgMin % 60}m` : '--', fmt: 'str', good: null },
+    { label: 'DD Duration', value: r.maxDrawdownDurationDays ? `${r.maxDrawdownDurationDays}d` : '--', fmt: 'str', good: null },
   ]
 }
 
@@ -47,7 +48,7 @@ export default function Backtest() {
   const [btEndDate, setBtEndDate] = useState('2026-02-16')
   const [btCapital, setBtCapital] = useState(1000000)
   const [btInterval, setBtInterval] = useState('5m')
-  const { backtests, current, backtestTrades, loading, fetchAll, fetchOne, fetchBacktestTrades, run } = useBacktestStore()
+  const { backtests, current, backtestTrades, loading, fetchAll, fetchOne, fetchBacktestTrades, run, pollProgress } = useBacktestStore()
   const { strategies, fetch: fetchStrategies } = useStrategyStore()
 
   useEffect(() => {
@@ -123,6 +124,22 @@ export default function Backtest() {
     })
   }, [backtestTrades])
 
+  // Poll progress for running backtests
+  useEffect(() => {
+    if (!bt || (bt.status !== 'running' && bt.status !== 'pending')) return
+    const timer = setInterval(() => {
+      pollProgress(bt.id).then(() => {
+        // Also fetch trades once completed
+        const updated = useBacktestStore.getState().current
+        if (updated && (updated.status === 'completed' || updated.status === 'failed')) {
+          clearInterval(timer)
+          if (updated.status === 'completed') fetchBacktestTrades(updated.id)
+        }
+      })
+    }, 2000)
+    return () => clearInterval(timer)
+  }, [bt?.id, bt?.status])
+
   async function handleRun() {
     if (!runStrategyId) return
     const result = await run({
@@ -133,6 +150,33 @@ export default function Backtest() {
       candleInterval: btInterval,
     })
     if (result) setSelectedId(result.id)
+  }
+
+  function exportCsv() {
+    if (tradeLog.length === 0) return
+    const headers = ['#', 'Entry', 'Exit', 'Symbol', 'Side', 'Qty', 'Entry Price', 'Exit Price', 'P&L', 'Fees', 'Duration', 'Reason']
+    const rows = tradeLog.map(t => [t.id, t.entry, t.exit, t.symbol, t.side, t.qty, t.entryPrice, t.exitPrice, t.pnl, t.fees, t.duration, t.reason])
+    const csv = [headers, ...rows].map(r => r.join(',')).join('\n')
+    const blob = new Blob([csv], { type: 'text/csv' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `backtest-${bt?.id ?? 'trades'}.csv`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  if (strategies.length === 0 && backtests.length === 0 && !loading) {
+    return (
+      <div className="p-4">
+        <h1 className="text-xl font-semibold mb-4">Backtest</h1>
+        <Card>
+          <CardContent className="py-12 text-center">
+            <p className="text-muted-foreground">No strategies found. Create a strategy first to run backtests.</p>
+          </CardContent>
+        </Card>
+      </div>
+    )
   }
 
   return (
@@ -177,7 +221,7 @@ export default function Backtest() {
           <Button variant="outline" size="sm" onClick={handleRun} disabled={loading || !runStrategyId}>
             {loading ? 'Running...' : 'Run Backtest'}
           </Button>
-          <Button variant="outline" size="sm">Export</Button>
+          <Button variant="outline" size="sm" onClick={exportCsv} disabled={tradeLog.length === 0}>Export CSV</Button>
         </div>
       </div>
 
@@ -232,45 +276,122 @@ export default function Backtest() {
           </div>
         </CardHeader>
         <CardContent>
-          {chartTab === 'equity' && hasResults && bt?.equityCurve?.length ? (
-            <EquityCurveChart
-              data={bt.equityCurve}
-              height={320}
-              initialCapital={parseFloat(bt.initialCapital)}
-            />
-          ) : equityCurve.length > 0 ? (
-            <ResponsiveContainer width="100%" height={320}>
-              <AreaChart data={equityCurve}>
-                <defs>
-                  <linearGradient id="eqGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#22c55e" stopOpacity={0.3} />
-                    <stop offset="95%" stopColor="#22c55e" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                <XAxis dataKey="day" tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} interval="preserveStartEnd" />
-                <YAxis tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} tickFormatter={(v: number) => `₹${(v / 100000).toFixed(1)}L`} />
-                <Tooltip contentStyle={{ backgroundColor: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: '8px', fontSize: '12px' }} />
-                <Area type="monotone" dataKey="equity" stroke="#22c55e" strokeWidth={2} fill="url(#eqGrad)" />
-              </AreaChart>
-            </ResponsiveContainer>
-          ) : chartTab === 'monthly' && monthlyReturns.length > 0 ? (
-            <ResponsiveContainer width="100%" height={320}>
-              <BarChart data={monthlyReturns}>
-                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                <XAxis dataKey="month" tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} />
-                <YAxis tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} tickFormatter={(v: number) => `₹${(v / 1000).toFixed(0)}k`} />
-                <Tooltip contentStyle={{ backgroundColor: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: '8px', fontSize: '12px' }} />
-                <Bar dataKey="pnl" fill="#22c55e" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          ) : (
-            <div className="h-[320px] flex items-center justify-center">
-              <p className="text-sm text-muted-foreground">
-                {!bt ? 'Run a backtest to see charts' : bt.status === 'running' ? `Running... ${bt.progress}%` : 'No chart data available'}
-              </p>
-            </div>
-          )}
+          {(() => {
+            const emptyChart = (
+              <div className="h-[320px] flex items-center justify-center">
+                <p className="text-sm text-muted-foreground">
+                  {!bt ? 'Run a backtest to see charts' : bt.status === 'running' ? `Running... ${bt.progress}%` : 'No data for this chart'}
+                </p>
+              </div>
+            )
+            const tooltipStyle = { backgroundColor: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: '8px', fontSize: '12px' }
+
+            if (chartTab === 'equity') {
+              if (hasResults && bt?.equityCurve?.length) {
+                return <EquityCurveChart data={bt.equityCurve} height={320} initialCapital={parseFloat(bt.initialCapital)} />
+              }
+              if (equityCurve.length > 0) {
+                return (
+                  <ResponsiveContainer width="100%" height={320}>
+                    <AreaChart data={equityCurve}>
+                      <defs>
+                        <linearGradient id="eqGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#22c55e" stopOpacity={0.3} />
+                          <stop offset="95%" stopColor="#22c55e" stopOpacity={0} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                      <XAxis dataKey="day" tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} interval="preserveStartEnd" />
+                      <YAxis tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} tickFormatter={(v: number) => `₹${(v / 100000).toFixed(1)}L`} />
+                      <Tooltip contentStyle={tooltipStyle} />
+                      <Area type="monotone" dataKey="equity" stroke="#22c55e" strokeWidth={2} fill="url(#eqGrad)" />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                )
+              }
+              return emptyChart
+            }
+
+            if (chartTab === 'drawdown') {
+              const ddData = hasResults && bt?.equityCurve?.length
+                ? (() => {
+                    let peak = 0
+                    return bt.equityCurve!.map(p => {
+                      if (p.equity > peak) peak = p.equity
+                      const dd = peak > 0 ? -((peak - p.equity) / peak) * 100 : 0
+                      return { timestamp: p.timestamp.slice(0, 10), drawdown: Math.round(dd * 100) / 100 }
+                    })
+                  })()
+                : []
+              if (ddData.length > 0) {
+                return (
+                  <ResponsiveContainer width="100%" height={320}>
+                    <AreaChart data={ddData}>
+                      <defs>
+                        <linearGradient id="ddGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#ef4444" stopOpacity={0.3} />
+                          <stop offset="95%" stopColor="#ef4444" stopOpacity={0} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                      <XAxis dataKey="timestamp" tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} interval="preserveStartEnd" />
+                      <YAxis tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} tickFormatter={(v: number) => `${v}%`} />
+                      <Tooltip contentStyle={tooltipStyle} formatter={(v) => [`${v}%`, 'Drawdown']} />
+                      <Area type="monotone" dataKey="drawdown" stroke="#ef4444" strokeWidth={2} fill="url(#ddGrad)" />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                )
+              }
+              return emptyChart
+            }
+
+            if (chartTab === 'monthly') {
+              if (monthlyReturns.length > 0) {
+                return (
+                  <ResponsiveContainer width="100%" height={320}>
+                    <BarChart data={monthlyReturns}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                      <XAxis dataKey="month" tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} />
+                      <YAxis tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} tickFormatter={(v: number) => `₹${(v / 1000).toFixed(0)}k`} />
+                      <Tooltip contentStyle={tooltipStyle} />
+                      <Bar dataKey="pnl" radius={[4, 4, 0, 0]}>
+                        {monthlyReturns.map((entry, idx) => (
+                          <Cell key={idx} fill={entry.pnl >= 0 ? '#22c55e' : '#ef4444'} />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                )
+              }
+              return emptyChart
+            }
+
+            if (chartTab === 'distribution') {
+              if (tradeLog.length > 0) {
+                const buckets: Record<string, number> = {}
+                for (const t of tradeLog) {
+                  const pct = ((t.pnl / (btCapital || 1000000)) * 100)
+                  const bucket = `${Math.floor(pct)}%`
+                  buckets[bucket] = (buckets[bucket] ?? 0) + 1
+                }
+                const distData = Object.entries(buckets).sort(([a], [b]) => parseFloat(a) - parseFloat(b)).map(([range, count]) => ({ range, count }))
+                return (
+                  <ResponsiveContainer width="100%" height={320}>
+                    <BarChart data={distData}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                      <XAxis dataKey="range" tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} />
+                      <YAxis tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} />
+                      <Tooltip contentStyle={tooltipStyle} />
+                      <Bar dataKey="count" fill="#6366f1" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                )
+              }
+              return emptyChart
+            }
+
+            return emptyChart
+          })()}
         </CardContent>
       </Card>
 
@@ -279,7 +400,7 @@ export default function Backtest() {
         <CardHeader className="pb-2">
           <div className="flex items-center justify-between">
             <CardTitle className="text-base">Trade Log</CardTitle>
-            <Button variant="outline" size="sm" className="text-xs h-7">Export CSV</Button>
+            <Button variant="outline" size="sm" className="text-xs h-7" onClick={exportCsv} disabled={tradeLog.length === 0}>Export CSV</Button>
           </div>
         </CardHeader>
         <CardContent>

@@ -1,6 +1,6 @@
 import { Elysia, t } from 'elysia'
 import { db } from '../db/client'
-import { backtests, strategies, trades } from '../db/schema'
+import { backtests, strategies, trades, instruments } from '../db/schema'
 import { eq, desc, and } from 'drizzle-orm'
 import { runBacktest } from '../engine/backtest'
 import { log } from '../utils/logger'
@@ -54,6 +54,19 @@ export const backtestRoutes = new Elysia({ prefix: '/api/backtests' })
     if (!strategy.code) return { success: false, error: { code: 'NO_CODE', message: 'Strategy has no code. Write strategy code first.' } }
     if (!strategy.tradingsymbol) return { success: false, error: { code: 'NO_INSTRUMENT', message: 'Strategy has no instrument configured.' } }
 
+    // Resolve DB instrument id → Zerodha instrument token for candle lookup
+    let zerodhaToken = 0
+    if (strategy.instrumentToken) {
+      const [inst] = await db.select({ instrumentToken: instruments.instrumentToken })
+        .from(instruments)
+        .where(eq(instruments.id, strategy.instrumentToken))
+        .limit(1)
+      zerodhaToken = inst ? Number(inst.instrumentToken) : 0
+    }
+    if (zerodhaToken === 0) {
+      return { success: false, error: { code: 'NO_INSTRUMENT', message: 'Instrument not found in database. Re-select the instrument.' } }
+    }
+
     const [row] = await db.insert(backtests).values({
       strategyId: body.strategyId,
       strategyVersion: strategy.version,
@@ -73,7 +86,7 @@ export const backtestRoutes = new Elysia({ prefix: '/api/backtests' })
       strategyId: body.strategyId,
       strategyCode: strategy.code,
       params: (strategy.parametersValues as Record<string, unknown>) ?? {},
-      instrumentToken: strategy.instrumentToken ?? 0,
+      instrumentToken: zerodhaToken,
       tradingsymbol: strategy.tradingsymbol,
       exchange: strategy.exchange ?? 'NSE',
       startDate: body.startDate,

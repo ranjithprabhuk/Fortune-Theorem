@@ -150,7 +150,7 @@ async function callClaude(systemPrompt: string, userPrompt: string): Promise<str
   log.info(`[AI] Spawning Claude CLI: ${cliPath}`)
 
   // Strip CLAUDECODE env vars to avoid "nested session" error when running inside Claude Code
-  const cleanEnv = { ...process.env, TERM: 'dumb' }
+  const cleanEnv: Record<string, string | undefined> = { ...process.env, TERM: 'dumb' }
   for (const key of Object.keys(cleanEnv)) {
     if (key.startsWith('CLAUDECODE')) delete cleanEnv[key]
   }
