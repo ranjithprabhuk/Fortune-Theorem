@@ -138,12 +138,27 @@ Rules:
 
 
 async function callClaude(systemPrompt: string, userPrompt: string): Promise<string> {
-  const cliPath = process.env.CLAUDE_CLI_PATH || 'claude'
+  const cliPath = process.env.CLAUDE_CLI_PATH || `${process.env.HOME}/.local/bin/claude`
+
+  // Verify the binary exists before spawning
+  const file = Bun.file(cliPath)
+  if (!(await file.exists())) {
+    log.error(`[AI] Claude CLI not found at: ${cliPath}`)
+    throw new Error(`Claude CLI not found at "${cliPath}". Set CLAUDE_CLI_PATH in .env to the correct path.`)
+  }
+
+  log.info(`[AI] Spawning Claude CLI: ${cliPath}`)
+
+  // Strip CLAUDECODE env vars to avoid "nested session" error when running inside Claude Code
+  const cleanEnv = { ...process.env, TERM: 'dumb' }
+  for (const key of Object.keys(cleanEnv)) {
+    if (key.startsWith('CLAUDECODE')) delete cleanEnv[key]
+  }
 
   const proc = Bun.spawn([cliPath, '--print', '--system-prompt', systemPrompt, userPrompt], {
     stdout: 'pipe',
     stderr: 'pipe',
-    env: { ...process.env, TERM: 'dumb' },
+    env: cleanEnv,
   })
 
   const [stdout, stderr] = await Promise.all([
