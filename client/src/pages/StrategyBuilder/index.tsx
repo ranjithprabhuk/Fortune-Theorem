@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import Editor from '@monaco-editor/react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -7,6 +7,15 @@ import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
 import { useStrategyStore, type StrategyRow } from '@/stores/strategyStore'
+import { api } from '@/services/api'
+
+interface InstrumentOption {
+  instrumentToken: number
+  tradingsymbol: string
+  exchange: string
+  name: string | null
+  instrumentType: string
+}
 
 const NODE_CATEGORIES = [
   {
@@ -93,9 +102,35 @@ export default function StrategyBuilder() {
   const [code, setCode] = useState(DEFAULT_STRATEGY_CODE)
   const [activeStrategyId, setActiveStrategyId] = useState<number | null>(null)
   const [dirty, setDirty] = useState(false)
+  const [instrumentSearch, setInstrumentSearch] = useState('')
+  const [instrumentResults, setInstrumentResults] = useState<InstrumentOption[]>([])
+  const [selectedInstrument, setSelectedInstrument] = useState<{ exchange: string; tradingsymbol: string } | null>(null)
+  const [showInstrumentDropdown, setShowInstrumentDropdown] = useState(false)
+  const instrumentRef = useRef<HTMLDivElement>(null)
   const { strategies: apiStrategies, fetch: fetchStrategies, create: createStrategy, update: updateStrategy } = useStrategyStore()
 
   useEffect(() => { fetchStrategies() }, [])
+
+  // Search instruments with debounce
+  useEffect(() => {
+    if (instrumentSearch.length < 2) { setInstrumentResults([]); return }
+    const timer = setTimeout(async () => {
+      const res = await api.get<InstrumentOption[]>(`/market-data/instruments?search=${encodeURIComponent(instrumentSearch)}&limit=20`)
+      if (res.data) setInstrumentResults(res.data)
+    }, 300)
+    return () => clearTimeout(timer)
+  }, [instrumentSearch])
+
+  // Close dropdown on outside click
+  useEffect(() => {
+    function handleClick(e: MouseEvent) {
+      if (instrumentRef.current && !instrumentRef.current.contains(e.target as Node)) {
+        setShowInstrumentDropdown(false)
+      }
+    }
+    document.addEventListener('mousedown', handleClick)
+    return () => document.removeEventListener('mousedown', handleClick)
+  }, [])
 
   const handleCodeChange = useCallback((value: string | undefined) => {
     setCode(value ?? '')
@@ -106,14 +141,23 @@ export default function StrategyBuilder() {
     setActiveStrategyId(s.id)
     setStrategyName(s.name)
     setCode(s.code ?? DEFAULT_STRATEGY_CODE)
+    setSelectedInstrument(s.exchange && s.tradingsymbol ? { exchange: s.exchange, tradingsymbol: s.tradingsymbol } : null)
+    setInstrumentSearch('')
     setDirty(false)
   }, [])
 
   const handleSave = async () => {
+    const payload: Partial<StrategyRow> = {
+      name: strategyName,
+      code,
+      type: 'code',
+      exchange: selectedInstrument?.exchange ?? null,
+      tradingsymbol: selectedInstrument?.tradingsymbol ?? null,
+    }
     if (activeStrategyId) {
-      await updateStrategy(activeStrategyId, { name: strategyName, code, type: 'code' })
+      await updateStrategy(activeStrategyId, payload)
     } else {
-      const created = await createStrategy({ name: strategyName, type: 'code', code })
+      const created = await createStrategy(payload)
       if (created) setActiveStrategyId(created.id)
     }
     setDirty(false)
@@ -124,6 +168,8 @@ export default function StrategyBuilder() {
     setActiveStrategyId(null)
     setStrategyName('Untitled Strategy')
     setCode(DEFAULT_STRATEGY_CODE)
+    setSelectedInstrument(null)
+    setInstrumentSearch('')
     setDirty(false)
   }
 
@@ -208,13 +254,51 @@ export default function StrategyBuilder() {
           />
           {dirty && <Badge variant="outline" className="text-yellow-500 border-yellow-500/30 text-[10px]">Unsaved</Badge>}
           <Separator orientation="vertical" className="h-6" />
-          <div className="flex items-center gap-1 text-xs text-muted-foreground">
+          <div className="flex items-center gap-1 text-xs text-muted-foreground relative" ref={instrumentRef}>
             <Label className="text-xs">Instrument:</Label>
-            <select className="h-7 rounded border border-input bg-background px-2 text-xs">
-              <option>NIFTY 50</option>
-              <option>BANK NIFTY</option>
-              <option>FINNIFTY</option>
-            </select>
+            {selectedInstrument ? (
+              <div className="flex items-center gap-1">
+                <Badge variant="outline" className="text-[10px] font-mono">{selectedInstrument.exchange}:{selectedInstrument.tradingsymbol}</Badge>
+                <button
+                  className="text-[10px] text-muted-foreground hover:text-foreground"
+                  onClick={() => { setSelectedInstrument(null); setDirty(true); setShowInstrumentDropdown(true) }}
+                >
+                  Change
+                </button>
+              </div>
+            ) : (
+              <div className="relative">
+                <Input
+                  className="h-7 w-48 text-xs"
+                  placeholder="Search instrument..."
+                  value={instrumentSearch}
+                  onChange={e => { setInstrumentSearch(e.target.value); setShowInstrumentDropdown(true) }}
+                  onFocus={() => instrumentSearch.length >= 2 && setShowInstrumentDropdown(true)}
+                />
+                {showInstrumentDropdown && instrumentResults.length > 0 && (
+                  <div className="absolute top-8 left-0 w-72 max-h-60 overflow-y-auto bg-popover border border-border rounded-md shadow-lg z-50">
+                    {instrumentResults.map(inst => (
+                      <button
+                        key={`${inst.exchange}-${inst.tradingsymbol}`}
+                        className="w-full text-left px-3 py-1.5 hover:bg-accent text-xs flex items-center justify-between"
+                        onClick={() => {
+                          setSelectedInstrument({ exchange: inst.exchange, tradingsymbol: inst.tradingsymbol })
+                          setInstrumentSearch('')
+                          setShowInstrumentDropdown(false)
+                          setDirty(true)
+                        }}
+                      >
+                        <div>
+                          <span className="font-medium">{inst.tradingsymbol}</span>
+                          {inst.name && <span className="text-muted-foreground ml-1.5">{inst.name}</span>}
+                        </div>
+                        <Badge variant="outline" className="text-[9px] ml-2">{inst.exchange}</Badge>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
           <div className="ml-auto flex gap-2">
             <Button variant="outline" size="sm" className="h-7 text-xs" onClick={handleSave}>
