@@ -47,7 +47,7 @@ export default function Backtest() {
   const [btStartDate, setBtStartDate] = useState('2026-01-01')
   const [btEndDate, setBtEndDate] = useState('2026-02-16')
   const [btCapital, setBtCapital] = useState(1000000)
-  const [btInterval, setBtInterval] = useState('5m')
+  const [btInterval, setBtInterval] = useState('1m')
   const { backtests, current, backtestTrades, loading, fetchAll, fetchOne, fetchBacktestTrades, run, pollProgress, remove } = useBacktestStore()
   const { strategies, fetch: fetchStrategies } = useStrategyStore()
 
