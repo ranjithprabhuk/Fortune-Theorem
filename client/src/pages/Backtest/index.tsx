@@ -48,7 +48,7 @@ export default function Backtest() {
   const [btEndDate, setBtEndDate] = useState('2026-02-16')
   const [btCapital, setBtCapital] = useState(1000000)
   const [btInterval, setBtInterval] = useState('5m')
-  const { backtests, current, backtestTrades, loading, fetchAll, fetchOne, fetchBacktestTrades, run, pollProgress } = useBacktestStore()
+  const { backtests, current, backtestTrades, loading, fetchAll, fetchOne, fetchBacktestTrades, run, pollProgress, remove } = useBacktestStore()
   const { strategies, fetch: fetchStrategies } = useStrategyStore()
 
   useEffect(() => {
@@ -229,13 +229,21 @@ export default function Backtest() {
       {backtests.length > 0 && (
         <div className="flex gap-2 overflow-x-auto pb-1">
           {backtests.map(b => (
-            <button
-              key={b.id}
-              onClick={() => setSelectedId(b.id)}
-              className={`px-3 py-1.5 text-xs rounded border whitespace-nowrap ${selectedId === b.id ? 'bg-primary text-primary-foreground border-primary' : 'border-border text-muted-foreground hover:bg-accent'}`}
-            >
-              #{b.id} · {b.status} · {b.totalTrades ?? 0} trades
-            </button>
+            <div key={b.id} className="flex items-center gap-0.5">
+              <button
+                onClick={() => setSelectedId(b.id)}
+                className={`px-3 py-1.5 text-xs rounded-l border whitespace-nowrap ${selectedId === b.id ? 'bg-primary text-primary-foreground border-primary' : 'border-border text-muted-foreground hover:bg-accent'}`}
+              >
+                #{b.id} · {b.status} · {b.totalTrades ?? 0} trades
+              </button>
+              <button
+                onClick={(e) => { e.stopPropagation(); if (confirm(`Delete backtest #${b.id}?`)) { remove(b.id); if (selectedId === b.id) setSelectedId(null) } }}
+                className={`px-1.5 py-1.5 text-xs rounded-r border border-l-0 hover:bg-destructive hover:text-destructive-foreground ${selectedId === b.id ? 'border-primary text-primary-foreground/60' : 'border-border text-muted-foreground'}`}
+                title="Delete backtest"
+              >
+                ✕
+              </button>
+            </div>
           ))}
         </div>
       )}
