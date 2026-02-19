@@ -43,6 +43,10 @@ export default function Backtest() {
   const [chartTab, setChartTab] = useState<ChartTab>('equity')
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [runStrategyId, setRunStrategyId] = useState<number | null>(null)
+  const [btStartDate, setBtStartDate] = useState('2026-01-01')
+  const [btEndDate, setBtEndDate] = useState('2026-02-16')
+  const [btCapital, setBtCapital] = useState(1000000)
+  const [btInterval, setBtInterval] = useState('5m')
   const { backtests, current, backtestTrades, loading, fetchAll, fetchOne, fetchBacktestTrades, run } = useBacktestStore()
   const { strategies, fetch: fetchStrategies } = useStrategyStore()
 
@@ -123,10 +127,10 @@ export default function Backtest() {
     if (!runStrategyId) return
     const result = await run({
       strategyId: runStrategyId,
-      startDate: '2026-01-01',
-      endDate: '2026-03-31',
-      initialCapital: 1000000,
-      candleInterval: '5minute',
+      startDate: btStartDate,
+      endDate: btEndDate,
+      initialCapital: btCapital,
+      candleInterval: btInterval,
     })
     if (result) setSelectedId(result.id)
   }
@@ -157,6 +161,19 @@ export default function Backtest() {
               ))}
             </select>
           )}
+          <input type="date" className="h-8 rounded border border-input bg-background px-2 text-xs" value={btStartDate} onChange={e => setBtStartDate(e.target.value)} />
+          <input type="date" className="h-8 rounded border border-input bg-background px-2 text-xs" value={btEndDate} onChange={e => setBtEndDate(e.target.value)} />
+          <select className="h-8 rounded border border-input bg-background px-2 text-xs" value={btInterval} onChange={e => setBtInterval(e.target.value)}>
+            <option value="1m">1 min</option>
+            <option value="3m">3 min</option>
+            <option value="5m">5 min</option>
+            <option value="10m">10 min</option>
+            <option value="15m">15 min</option>
+            <option value="30m">30 min</option>
+            <option value="1h">1 hour</option>
+            <option value="1d">1 day</option>
+          </select>
+          <input type="number" className="h-8 w-28 rounded border border-input bg-background px-2 text-xs" value={btCapital} onChange={e => setBtCapital(Number(e.target.value))} placeholder="Capital" />
           <Button variant="outline" size="sm" onClick={handleRun} disabled={loading || !runStrategyId}>
             {loading ? 'Running...' : 'Run Backtest'}
           </Button>

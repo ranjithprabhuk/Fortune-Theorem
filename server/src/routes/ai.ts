@@ -155,9 +155,10 @@ async function callClaude(systemPrompt: string, userPrompt: string): Promise<str
     if (key.startsWith('CLAUDECODE')) delete cleanEnv[key]
   }
 
-  const proc = Bun.spawn([cliPath, '--print', '--system-prompt', systemPrompt, userPrompt], {
+  const proc = Bun.spawn([cliPath, '--print', '--system-prompt', systemPrompt], {
     stdout: 'pipe',
     stderr: 'pipe',
+    stdin: new Blob([userPrompt]),
     env: cleanEnv,
   })
 
@@ -169,8 +170,9 @@ async function callClaude(systemPrompt: string, userPrompt: string): Promise<str
   const exitCode = await proc.exited
 
   if (exitCode !== 0) {
-    log.error(`[AI] Claude CLI exited with ${exitCode}: ${stderr.slice(0, 500)}`)
-    throw new Error(`Claude CLI failed (exit ${exitCode}): ${stderr.slice(0, 200)}`)
+    const errDetail = stderr.trim() || stdout.trim()
+    log.error(`[AI] Claude CLI exited with ${exitCode}: ${errDetail.slice(0, 500)}`)
+    throw new Error(`Claude CLI failed (exit ${exitCode}): ${errDetail.slice(0, 200)}`)
   }
 
   // Strip markdown code fences if present
