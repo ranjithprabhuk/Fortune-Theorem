@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
+import { useNavigate } from 'react-router-dom'
 import Editor from '@monaco-editor/react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -107,7 +108,8 @@ export default function StrategyBuilder() {
   const [selectedInstrument, setSelectedInstrument] = useState<{ exchange: string; tradingsymbol: string; instrumentToken: number } | null>(null)
   const [showInstrumentDropdown, setShowInstrumentDropdown] = useState(false)
   const instrumentRef = useRef<HTMLDivElement>(null)
-  const { strategies: apiStrategies, fetch: fetchStrategies, create: createStrategy, update: updateStrategy } = useStrategyStore()
+  const navigate = useNavigate()
+  const { strategies: apiStrategies, fetch: fetchStrategies, create: createStrategy, update: updateStrategy, deploy: deployStrategy } = useStrategyStore()
 
   useEffect(() => { fetchStrategies() }, [])
 
@@ -172,6 +174,26 @@ export default function StrategyBuilder() {
     setSelectedInstrument(null)
     setInstrumentSearch('')
     setDirty(false)
+  }
+
+  /** Save if needed and return the strategy ID */
+  const ensureSaved = async (): Promise<number | null> => {
+    if (activeStrategyId && !dirty) return activeStrategyId
+    await handleSave()
+    return activeStrategyId ?? null
+  }
+
+  const handleBacktest = async () => {
+    const id = await ensureSaved()
+    if (id) navigate(`/backtest?strategyId=${id}`)
+  }
+
+  const handleDeploy = async (mode: 'paper' | 'live') => {
+    const id = await ensureSaved()
+    if (!id) return
+    await deployStrategy(id, mode)
+    await fetchStrategies()
+    navigate(mode === 'paper' ? '/paper-trading' : '/live-trading')
   }
 
   return (
@@ -390,9 +412,9 @@ export default function StrategyBuilder() {
           <Badge variant="outline" className="text-green-500 border-green-500/30">Valid</Badge>
           <span className="text-xs text-muted-foreground">No errors</span>
           <div className="ml-auto flex gap-2">
-            <Button variant="outline" size="sm">Backtest</Button>
-            <Button variant="outline" size="sm">Paper Trade</Button>
-            <Button size="sm">Deploy Live</Button>
+            <Button variant="outline" size="sm" onClick={handleBacktest} disabled={!activeStrategyId && !dirty}>Backtest</Button>
+            <Button variant="outline" size="sm" onClick={() => handleDeploy('paper')} disabled={!activeStrategyId && !dirty}>Paper Trade</Button>
+            <Button size="sm" onClick={() => handleDeploy('live')} disabled={!activeStrategyId && !dirty}>Deploy Live</Button>
           </div>
         </div>
       </div>

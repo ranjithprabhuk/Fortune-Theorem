@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -38,8 +39,10 @@ function metricsFromResults(r: Record<string, number>): MetricItem[] {
 }
 
 export default function Backtest() {
+  const [searchParams] = useSearchParams()
   const [chartTab, setChartTab] = useState<ChartTab>('equity')
   const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [runStrategyId, setRunStrategyId] = useState<number | null>(null)
   const { backtests, current, backtestTrades, loading, fetchAll, fetchOne, fetchBacktestTrades, run } = useBacktestStore()
   const { strategies, fetch: fetchStrategies } = useStrategyStore()
 
@@ -47,6 +50,17 @@ export default function Backtest() {
     fetchAll()
     fetchStrategies()
   }, [])
+
+  // Pre-select strategy from URL query param
+  useEffect(() => {
+    const sid = searchParams.get('strategyId')
+    if (sid) setRunStrategyId(Number(sid))
+  }, [searchParams])
+
+  // Default runStrategyId to first strategy if not set
+  useEffect(() => {
+    if (!runStrategyId && strategies.length > 0) setRunStrategyId(strategies[0].id)
+  }, [strategies, runStrategyId])
 
   useEffect(() => {
     if (selectedId) {
@@ -106,9 +120,9 @@ export default function Backtest() {
   }, [backtestTrades])
 
   async function handleRun() {
-    if (strategies.length === 0) return
+    if (!runStrategyId) return
     const result = await run({
-      strategyId: strategies[0].id,
+      strategyId: runStrategyId,
       startDate: '2026-01-01',
       endDate: '2026-03-31',
       initialCapital: 1000000,
@@ -132,7 +146,18 @@ export default function Backtest() {
               {bt.status === 'completed' ? 'Complete' : bt.status === 'running' ? `Running ${bt.progress}%` : bt.status.toUpperCase()}
             </Badge>
           )}
-          <Button variant="outline" size="sm" onClick={handleRun} disabled={loading || strategies.length === 0}>
+          {strategies.length > 0 && (
+            <select
+              className="h-8 rounded border border-input bg-background px-2 text-xs"
+              value={runStrategyId ?? ''}
+              onChange={e => setRunStrategyId(Number(e.target.value))}
+            >
+              {strategies.map(s => (
+                <option key={s.id} value={s.id}>{s.name}</option>
+              ))}
+            </select>
+          )}
+          <Button variant="outline" size="sm" onClick={handleRun} disabled={loading || !runStrategyId}>
             {loading ? 'Running...' : 'Run Backtest'}
           </Button>
           <Button variant="outline" size="sm">Export</Button>
