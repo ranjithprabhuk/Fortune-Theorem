@@ -12,6 +12,7 @@ const TradeMonitor = lazy(() => import('@/pages/TradeMonitor'))
 const Analytics = lazy(() => import('@/pages/Analytics'))
 const MarketData = lazy(() => import('@/pages/MarketData'))
 const HistoricalData = lazy(() => import('@/pages/HistoricalData'))
+const ChartViewer = lazy(() => import('@/pages/ChartViewer'))
 const AIAssistant = lazy(() => import('@/pages/AIAssistant'))
 const TradingTerminal = lazy(() => import('@/pages/TradingTerminal'))
 const OIAnalysis = lazy(() => import('@/pages/OIAnalysis'))
@@ -41,6 +42,7 @@ export function App() {
             <Route path="/analytics" element={<Analytics />} />
             <Route path="/market-data" element={<MarketData />} />
             <Route path="/historical-data" element={<HistoricalData />} />
+            <Route path="/chart-viewer" element={<ChartViewer />} />
             <Route path="/ai-assistant" element={<AIAssistant />} />
             <Route path="/terminal" element={<TradingTerminal />} />
             <Route path="/oi-analysis" element={<OIAnalysis />} />

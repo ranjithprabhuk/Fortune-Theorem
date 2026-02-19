@@ -13,6 +13,7 @@ const navItems = [
   { path: '/analytics', label: 'Analytics', icon: 'A' },
   { path: '/market-data', label: 'Market Data', icon: 'M' },
   { path: '/historical-data', label: 'Historical Data', icon: 'H' },
+  { path: '/chart-viewer', label: 'Chart Viewer', icon: 'C' },
   { path: '/ai-assistant', label: 'AI Assistant', icon: 'I' },
   { path: '/terminal', label: 'Terminal', icon: 'X' },
   { path: '/oi-analysis', label: 'OI Analysis', icon: 'O' },
