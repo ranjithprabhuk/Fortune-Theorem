@@ -82,12 +82,52 @@ export interface PortfolioOverview {
   netPnl: number
 }
 
+export interface DailyPnlPoint {
+  date: string
+  pnl: number
+  fees: number
+  netPnl: number
+  trades: number
+}
+
+export interface StrategyBreakdown {
+  strategyId: number | null
+  name: string
+  pnl: number
+  fees: number
+  netPnl: number
+  trades: number
+  winRate: number
+}
+
+export interface SegmentBreakdown {
+  segment: string
+  exchange: string
+  pnl: number
+  fees: number
+  trades: number
+}
+
+export interface ChargesBreakdown {
+  brokerage: number
+  stt: number
+  exchangeTxn: number
+  sebi: number
+  stampDuty: number
+  gst: number
+  total: number
+}
+
 interface TradeState {
   trades: TradeRow[]
   orders: OrderRow[]
   positions: PositionRow[]
   summary: TradeSummary | null
   portfolio: PortfolioOverview | null
+  dailyPnl: DailyPnlPoint[]
+  strategyBreakdown: StrategyBreakdown[]
+  segmentBreakdown: SegmentBreakdown[]
+  chargesBreakdown: ChargesBreakdown | null
   loading: boolean
 
   fetchTrades: (params?: Record<string, string>) => Promise<void>
@@ -95,6 +135,10 @@ interface TradeState {
   fetchPositions: (params?: Record<string, string>) => Promise<void>
   fetchSummary: (params?: Record<string, string>) => Promise<void>
   fetchPortfolio: (mode?: string) => Promise<void>
+  fetchDailyPnl: (params?: Record<string, string>) => Promise<void>
+  fetchByStrategy: (params?: Record<string, string>) => Promise<void>
+  fetchBySegment: (params?: Record<string, string>) => Promise<void>
+  fetchChargesBreakdown: (params?: Record<string, string>) => Promise<void>
   cancelOrder: (id: number) => Promise<void>
   closePosition: (id: number) => Promise<void>
 }
@@ -111,6 +155,10 @@ export const useTradeStore = create<TradeState>((set) => ({
   positions: [],
   summary: null,
   portfolio: null,
+  dailyPnl: [],
+  strategyBreakdown: [],
+  segmentBreakdown: [],
+  chargesBreakdown: null,
   loading: false,
 
   fetchTrades: async (params) => {
@@ -146,6 +194,34 @@ export const useTradeStore = create<TradeState>((set) => ({
     try {
       const res = await api.get<PortfolioOverview>(`/portfolio/overview?mode=${mode}`)
       set({ portfolio: res.data ?? null })
+    } catch { /* ignore */ }
+  },
+
+  fetchDailyPnl: async (params) => {
+    try {
+      const res = await api.get<DailyPnlPoint[]>(`/trades/daily-pnl${buildQuery(params)}`)
+      set({ dailyPnl: res.data ?? [] })
+    } catch { /* ignore */ }
+  },
+
+  fetchByStrategy: async (params) => {
+    try {
+      const res = await api.get<StrategyBreakdown[]>(`/trades/by-strategy${buildQuery(params)}`)
+      set({ strategyBreakdown: res.data ?? [] })
+    } catch { /* ignore */ }
+  },
+
+  fetchBySegment: async (params) => {
+    try {
+      const res = await api.get<SegmentBreakdown[]>(`/trades/by-segment${buildQuery(params)}`)
+      set({ segmentBreakdown: res.data ?? [] })
+    } catch { /* ignore */ }
+  },
+
+  fetchChargesBreakdown: async (params) => {
+    try {
+      const res = await api.get<ChargesBreakdown>(`/trades/charges-breakdown${buildQuery(params)}`)
+      set({ chargesBreakdown: res.data ?? null })
     } catch { /* ignore */ }
   },
 
