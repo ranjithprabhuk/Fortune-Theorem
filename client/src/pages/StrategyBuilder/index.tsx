@@ -188,6 +188,7 @@ export default function StrategyBuilder() {
   const [instrumentSearch, setInstrumentSearch] = useState('')
   const [instrumentResults, setInstrumentResults] = useState<InstrumentOption[]>([])
   const [selectedInstrument, setSelectedInstrument] = useState<{ exchange: string; tradingsymbol: string; instrumentToken: number } | null>(null)
+  const [instrumentChanged, setInstrumentChanged] = useState(false)
   const [showInstrumentDropdown, setShowInstrumentDropdown] = useState(false)
   const instrumentRef = useRef<HTMLDivElement>(null)
   const navigate = useNavigate()
@@ -226,6 +227,7 @@ export default function StrategyBuilder() {
     setStrategyName(s.name)
     setCode(s.code ?? DEFAULT_STRATEGY_CODE)
     setSelectedInstrument(s.exchange && s.tradingsymbol ? { exchange: s.exchange, tradingsymbol: s.tradingsymbol, instrumentToken: s.instrumentToken ?? 0 } : null)
+    setInstrumentChanged(false)
     setInstrumentSearch('')
     setDirty(false)
   }, [])
@@ -235,9 +237,13 @@ export default function StrategyBuilder() {
       name: strategyName,
       code,
       type: 'code',
-      exchange: selectedInstrument?.exchange ?? null,
-      tradingsymbol: selectedInstrument?.tradingsymbol ?? null,
-      instrumentToken: selectedInstrument?.instrumentToken ?? null,
+    }
+    // Only include instrument fields when user explicitly changed the instrument
+    // (s.instrumentToken from DB is a FK id, not the Zerodha token the backend expects)
+    if (instrumentChanged || !activeStrategyId) {
+      payload.exchange = selectedInstrument?.exchange ?? null
+      payload.tradingsymbol = selectedInstrument?.tradingsymbol ?? null
+      payload.instrumentToken = selectedInstrument?.instrumentToken ?? null
     }
     if (activeStrategyId) {
       await updateStrategy(activeStrategyId, payload)
@@ -246,6 +252,7 @@ export default function StrategyBuilder() {
       if (created) setActiveStrategyId(created.id)
     }
     setDirty(false)
+    setInstrumentChanged(false)
     await fetchStrategies()
   }
 
@@ -254,6 +261,7 @@ export default function StrategyBuilder() {
     setStrategyName('Untitled Strategy')
     setCode(DEFAULT_STRATEGY_CODE)
     setSelectedInstrument(null)
+    setInstrumentChanged(false)
     setInstrumentSearch('')
     setDirty(false)
   }
@@ -366,7 +374,7 @@ export default function StrategyBuilder() {
                 <Badge variant="outline" className="text-[10px] font-mono">{selectedInstrument.exchange}:{selectedInstrument.tradingsymbol}</Badge>
                 <button
                   className="text-[10px] text-muted-foreground hover:text-foreground"
-                  onClick={() => { setSelectedInstrument(null); setDirty(true); setShowInstrumentDropdown(true) }}
+                  onClick={() => { setSelectedInstrument(null); setInstrumentChanged(true); setDirty(true); setShowInstrumentDropdown(true) }}
                 >
                   Change
                 </button>
@@ -388,6 +396,7 @@ export default function StrategyBuilder() {
                         className="w-full text-left px-3 py-1.5 hover:bg-accent text-xs flex items-center justify-between"
                         onClick={() => {
                           setSelectedInstrument({ exchange: inst.exchange, tradingsymbol: inst.tradingsymbol, instrumentToken: inst.instrumentToken })
+                          setInstrumentChanged(true)
                           setInstrumentSearch('')
                           setShowInstrumentDropdown(false)
                           setDirty(true)
