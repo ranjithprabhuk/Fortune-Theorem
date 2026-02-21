@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
 import { useStrategyStore, type StrategyRow } from '@/stores/strategyStore'
 import { api } from '@/services/api'
+import type { StrategyParameter } from '@shared/types'
 
 interface InstrumentOption {
   instrumentToken: number
@@ -190,6 +191,12 @@ export default function StrategyBuilder() {
   const [selectedInstrument, setSelectedInstrument] = useState<{ exchange: string; tradingsymbol: string; instrumentToken: number } | null>(null)
   const [instrumentChanged, setInstrumentChanged] = useState(false)
   const [showInstrumentDropdown, setShowInstrumentDropdown] = useState(false)
+  const [parametersSchema, setParametersSchema] = useState<StrategyParameter[]>([])
+  const [parametersValues, setParametersValues] = useState<Record<string, unknown>>({})
+  const [showParamsPanel, setShowParamsPanel] = useState(false)
+  const [pasteJson, setPasteJson] = useState('')
+  const [pasteError, setPasteError] = useState<string | null>(null)
+  const [showPasteModal, setShowPasteModal] = useState(false)
   const instrumentRef = useRef<HTMLDivElement>(null)
   const navigate = useNavigate()
   const { strategies: apiStrategies, fetch: fetchStrategies, create: createStrategy, update: updateStrategy, deploy: deployStrategy } = useStrategyStore()
@@ -227,16 +234,52 @@ export default function StrategyBuilder() {
     setStrategyName(s.name)
     setCode(s.code ?? DEFAULT_STRATEGY_CODE)
     setSelectedInstrument(s.exchange && s.tradingsymbol ? { exchange: s.exchange, tradingsymbol: s.tradingsymbol, instrumentToken: s.instrumentToken ?? 0 } : null)
+    const schema = (s.parametersSchema ?? []) as StrategyParameter[]
+    setParametersSchema(schema)
+    setParametersValues((s.parametersValues ?? {}) as Record<string, unknown>)
+    setShowParamsPanel(schema.length > 0)
     setInstrumentChanged(false)
     setInstrumentSearch('')
     setDirty(false)
   }, [])
+
+  const handlePasteJson = () => {
+    setPasteError(null)
+    try {
+      const parsed = JSON.parse(pasteJson)
+      if (!Array.isArray(parsed)) { setPasteError('Expected a JSON array'); return }
+      const schema: StrategyParameter[] = parsed.map((p: any) => ({
+        name: p.name,
+        type: p.type ?? 'number',
+        default: p.default ?? 0,
+        label: p.label ?? p.name,
+        ...(p.min != null && { min: p.min }),
+        ...(p.max != null && { max: p.max }),
+        ...(p.step != null && { step: p.step }),
+        ...(p.options && { options: p.options }),
+      }))
+      if (schema.some(p => !p.name)) { setPasteError('Each parameter must have a "name"'); return }
+      setParametersSchema(schema)
+      // Auto-derive parametersValues from defaults
+      const values: Record<string, unknown> = {}
+      schema.forEach(p => { values[p.name] = p.default })
+      setParametersValues(values)
+      setShowPasteModal(false)
+      setShowParamsPanel(true)
+      setPasteJson('')
+      setDirty(true)
+    } catch (e) {
+      setPasteError(`Invalid JSON: ${e instanceof Error ? e.message : e}`)
+    }
+  }
 
   const handleSave = async () => {
     const payload: Partial<StrategyRow> = {
       name: strategyName,
       code,
       type: 'code',
+      parametersSchema: parametersSchema.length > 0 ? parametersSchema as any : null,
+      parametersValues: Object.keys(parametersValues).length > 0 ? parametersValues : null,
     }
     // Only include instrument fields when user explicitly changed the instrument
     // (s.instrumentToken from DB is a FK id, not the Zerodha token the backend expects)
@@ -261,6 +304,9 @@ export default function StrategyBuilder() {
     setStrategyName('Untitled Strategy')
     setCode(DEFAULT_STRATEGY_CODE)
     setSelectedInstrument(null)
+    setParametersSchema([])
+    setParametersValues({})
+    setShowParamsPanel(false)
     setInstrumentChanged(false)
     setInstrumentSearch('')
     setDirty(false)
@@ -471,6 +517,102 @@ export default function StrategyBuilder() {
             }}
           />
         )}
+
+        {/* Parameters Panel */}
+        <div className="border-t border-border">
+          <button
+            className="w-full h-8 flex items-center justify-between px-4 hover:bg-accent/50 text-xs"
+            onClick={() => setShowParamsPanel(!showParamsPanel)}
+          >
+            <span className="font-medium text-muted-foreground">
+              Parameters {parametersSchema.length > 0 && <span className="text-foreground">({parametersSchema.length})</span>}
+            </span>
+            <span className="text-muted-foreground">{showParamsPanel ? '▼' : '▶'}</span>
+          </button>
+
+          {showParamsPanel && (
+            <div className="px-4 pb-3 space-y-2">
+              <div className="flex gap-2">
+                <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => { setShowPasteModal(true); setPasteError(null) }}>
+                  Paste JSON
+                </Button>
+                {parametersSchema.length > 0 && (
+                  <Button variant="outline" size="sm" className="h-7 text-xs text-red-400 hover:text-red-300"
+                    onClick={() => { setParametersSchema([]); setParametersValues({}); setDirty(true) }}>
+                    Clear All
+                  </Button>
+                )}
+              </div>
+
+              {/* Paste JSON Modal */}
+              {showPasteModal && (
+                <div className="border border-border rounded-md bg-card p-3 space-y-2">
+                  <Label className="text-xs">Paste parametersSchema JSON array:</Label>
+                  <textarea
+                    className="w-full h-36 rounded-md border border-input bg-background px-3 py-2 text-xs font-mono resize-none"
+                    placeholder='[{ "name": "fastPeriod", "type": "number", "default": 9, "min": 5, "max": 25, "step": 2, "label": "Fast EMA Period" }]'
+                    value={pasteJson}
+                    onChange={e => setPasteJson(e.target.value)}
+                    autoFocus
+                  />
+                  {pasteError && <p className="text-xs text-red-500">{pasteError}</p>}
+                  <div className="flex gap-2">
+                    <Button size="sm" className="h-7 text-xs" onClick={handlePasteJson} disabled={!pasteJson.trim()}>
+                      Apply
+                    </Button>
+                    <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => { setShowPasteModal(false); setPasteJson(''); setPasteError(null) }}>
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {/* Parameters Table */}
+              {parametersSchema.length > 0 && !showPasteModal && (
+                <div className="border border-border rounded-md overflow-hidden">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="bg-muted/50">
+                        <th className="text-left px-3 py-1.5 font-medium text-muted-foreground">Name</th>
+                        <th className="text-left px-3 py-1.5 font-medium text-muted-foreground">Label</th>
+                        <th className="text-right px-3 py-1.5 font-medium text-muted-foreground">Default</th>
+                        <th className="text-right px-3 py-1.5 font-medium text-muted-foreground">Min</th>
+                        <th className="text-right px-3 py-1.5 font-medium text-muted-foreground">Max</th>
+                        <th className="text-right px-3 py-1.5 font-medium text-muted-foreground">Step</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {parametersSchema.map((p, i) => (
+                        <tr key={p.name} className={i % 2 === 0 ? '' : 'bg-muted/20'}>
+                          <td className="px-3 py-1.5 font-mono text-blue-400">{p.name}</td>
+                          <td className="px-3 py-1.5 text-muted-foreground">{p.label}</td>
+                          <td className="px-3 py-1.5 text-right">
+                            <input
+                              type="number"
+                              className="w-16 text-right bg-transparent border-b border-transparent hover:border-border focus:border-primary focus:outline-none text-xs"
+                              value={parametersValues[p.name] as number ?? p.default as number}
+                              onChange={e => {
+                                setParametersValues(v => ({ ...v, [p.name]: Number(e.target.value) }))
+                                setDirty(true)
+                              }}
+                            />
+                          </td>
+                          <td className="px-3 py-1.5 text-right text-muted-foreground">{p.min ?? '—'}</td>
+                          <td className="px-3 py-1.5 text-right text-muted-foreground">{p.max ?? '—'}</td>
+                          <td className="px-3 py-1.5 text-right text-muted-foreground">{p.step ?? '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {parametersSchema.length === 0 && !showPasteModal && (
+                <p className="text-xs text-muted-foreground">No parameters defined. Click "Paste JSON" to add a parametersSchema.</p>
+              )}
+            </div>
+          )}
+        </div>
 
         {/* Bottom: Validation & Actions */}
         <div className="h-12 border-t border-border flex items-center gap-3 px-4">
