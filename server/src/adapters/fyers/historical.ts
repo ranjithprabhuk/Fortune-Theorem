@@ -4,6 +4,13 @@ import type { Candle, CandleInterval } from '@shared/types'
 
 const BASE_URL = 'https://api-t1.fyers.in/indus/history'
 
+/** Browser-like headers required by Fyers web API */
+export const FYERS_HEADERS = {
+  'origin': 'https://fyers.in',
+  'referer': 'https://fyers.in/',
+  'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36',
+}
+
 /** Map our DB interval → Fyers resolution */
 const INTERVAL_TO_FYERS: Record<string, string> = {
   '1m': '1',
@@ -71,7 +78,7 @@ async function fetchChunk(params: FyersFetchParams): Promise<Candle[]> {
   const url = `${BASE_URL}?symbol=${encodeURIComponent(fyersSymbol)}&resolution=${resolution}&date_format=1&from=${fromEpoch}&to=${toEpoch}&contFlag=1`
 
   const res = await fetch(url, {
-    headers: { Authorization: `${token}` },
+    headers: { Authorization: token, ...FYERS_HEADERS },
   })
 
   const body = await res.text()

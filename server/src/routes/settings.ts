@@ -4,6 +4,7 @@ import { db } from '../db/client'
 import { settings } from '../db/schema'
 import { eq } from 'drizzle-orm'
 import { runMigrations } from '../db/run-migrations'
+import { FYERS_HEADERS } from '../adapters/fyers/historical'
 
 // Keys that should never be sent to the frontend
 const SENSITIVE_KEYS = ['zerodha.password', 'zerodha.totp_secret', 'flattrade.api_secret', 'fyers.token']
@@ -53,13 +54,13 @@ export const settingsRoutes = new Elysia({ prefix: '/api/settings' })
       const url = `https://api-t1.fyers.in/indus/history?symbol=${encodeURIComponent('NSE:NIFTY50-INDEX')}&resolution=D&date_format=1&from=${dayAgo}&to=${now}&contFlag=0`
 
       const res = await fetch(url, {
-        headers: { Authorization: token },
+        headers: { Authorization: token, ...FYERS_HEADERS },
       })
 
       const body = await res.text()
 
       if (res.status === 401 || res.status === 403) {
-        return { success: false, error: { code: 'AUTH_EXPIRED', message: 'Token is invalid or expired.' } }
+        return { success: false, error: { code: 'AUTH_EXPIRED', message: `Token is invalid or expired. (HTTP ${res.status})` } }
       }
 
       const data = JSON.parse(body)
@@ -67,7 +68,8 @@ export const settingsRoutes = new Elysia({ prefix: '/api/settings' })
         return { success: true, data: { message: 'Token is valid.', candles: data.candles?.length ?? 0 } }
       }
 
-      return { success: false, error: { code: 'INVALID', message: data.message || 'Token validation failed.' } }
+      // Return full response for debugging
+      return { success: false, error: { code: 'INVALID', message: data.message || 'Token validation failed.' }, debug: { status: res.status, s: data.s, code: data.code } }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Validation request failed'
       return { success: false, error: { code: 'ERROR', message: msg } }
