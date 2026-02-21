@@ -76,7 +76,10 @@ async function fetchChunk(params: FyersFetchParams): Promise<Candle[]> {
   const toEpoch = Math.floor(to.getTime() / 1000)
 
   const dataReq = Math.floor(Date.now() / 1000)
-  const url = `${BASE_URL}?symbol=${encodeURIComponent(fyersSymbol)}&resolution=${resolution}&from=${fromEpoch}&to=${toEpoch}&token_id=${encodeURIComponent(token)}&dataReq=${dataReq}&contFlag=1&currencyCode=INR`
+  const rangeSecs = toEpoch - fromEpoch
+  const resolutionSecs = resolution === 'D' ? 86400 : parseInt(resolution) * 60
+  const countback = Math.min(Math.ceil(rangeSecs / resolutionSecs), 50000)
+  const url = `${BASE_URL}?symbol=${encodeURIComponent(fyersSymbol)}&resolution=${resolution}&from=${fromEpoch}&to=${toEpoch}&token_id=${encodeURIComponent(token)}&dataReq=${dataReq}&contFlag=0&countback=${countback}&currencyCode=INR`
 
   const res = await fetch(url, {
     headers: { authorization: token, ...FYERS_HEADERS },
@@ -106,6 +109,11 @@ async function fetchChunk(params: FyersFetchParams): Promise<Candle[]> {
   } catch {
     log.error(`[Fyers] Invalid JSON response: ${body.slice(0, 300)}`)
     throw new Error('Fyers returned invalid JSON')
+  }
+
+  if (data.s === 'no_data') {
+    log.info(`[Fyers] No data for ${fyersSymbol} ${resolution} (${new Date(fromEpoch * 1000).toISOString()} → ${new Date(toEpoch * 1000).toISOString()})`)
+    return []
   }
 
   if (data.s !== 'ok' || !data.candles) {
