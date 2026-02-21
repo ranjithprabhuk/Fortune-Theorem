@@ -1,6 +1,6 @@
 import { db } from '../../db/client'
 import { instruments } from '../../db/schema'
-import { eq, isNull } from 'drizzle-orm'
+import { eq, isNull, or, like } from 'drizzle-orm'
 import { log } from '../../utils/logger'
 
 /** Map Zerodha index tradingsymbol → Fyers symbol */
@@ -25,20 +25,26 @@ export function deriveFyersSymbol(instrument: {
   name?: string | null
 }): string | null {
   const { tradingsymbol, exchange, instrumentType } = instrument
+  const symbol = tradingsymbol.replace(/\s+/g, '')
+
+  // Check INDEX_MAP first — some indices may be stored with instrumentType EQ
+  if (INDEX_MAP[tradingsymbol]) {
+    return INDEX_MAP[tradingsymbol]
+  }
 
   // Index instruments
   if (instrumentType === 'IDX') {
-    return INDEX_MAP[tradingsymbol] ?? null
+    return `NSE:${symbol}-INDEX`
   }
 
   // Equity instruments on NSE
   if (instrumentType === 'EQ' && exchange === 'NSE') {
-    return `NSE:${tradingsymbol}-EQ`
+    return `NSE:${symbol}-EQ`
   }
 
   // BSE equities
   if (instrumentType === 'EQ' && exchange === 'BSE') {
-    return `BSE:${tradingsymbol}-EQ`
+    return `BSE:${symbol}-EQ`
   }
 
   return null
@@ -49,15 +55,17 @@ export function deriveFyersSymbol(instrument: {
  * Only handles EQ and IDX instrument types.
  */
 export async function populateFyersSymbols(): Promise<number> {
+  // Populate missing symbols AND fix stale ones that contain spaces
   const rows = await db.select({
     id: instruments.id,
     tradingsymbol: instruments.tradingsymbol,
     exchange: instruments.exchange,
     instrumentType: instruments.instrumentType,
     name: instruments.name,
+    fyersSymbol: instruments.fyersSymbol,
   })
     .from(instruments)
-    .where(isNull(instruments.fyersSymbol))
+    .where(or(isNull(instruments.fyersSymbol), like(instruments.fyersSymbol, '% %')))
 
   let updated = 0
 
