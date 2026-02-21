@@ -345,13 +345,10 @@ function FlattradeSettings({ settings, onUpdate, onSave, saving }: SectionProps)
 }
 
 function FyersSettings({ settings, onSave, saving }: SectionProps) {
-  const [appId, setAppId] = useState('')
   const [token, setToken] = useState('')
 
   async function handleSave() {
-    if (appId) await onSave('fyers.app_id', appId)
     if (token) await onSave('fyers.token', token)
-    setAppId('')
     setToken('')
   }
 
@@ -364,37 +361,25 @@ function FyersSettings({ settings, onSave, saving }: SectionProps) {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">API Credentials</CardTitle>
-          <CardDescription>Enter your Fyers App ID and access token. Used only for fetching historical data with volume.</CardDescription>
+          <CardTitle className="text-base">API Token</CardTitle>
+          <CardDescription>Paste your Fyers JWT token here. Used only for fetching historical data with volume.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="fyers-app-id">App ID</Label>
-            <Input
-              id="fyers-app-id"
-              type="password"
-              placeholder={settings['fyers.app_id'] ? 'Saved — enter new value to change' : 'e.g. XXXXXXXX-100'}
-              value={appId}
-              onChange={e => setAppId(e.target.value)}
-            />
-            <p className="text-xs text-muted-foreground">Your Fyers API app ID (e.g. XXXXXXXX-100).</p>
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="fyers-token">Access Token</Label>
+            <Label htmlFor="fyers-token">Token</Label>
             <Input
               id="fyers-token"
               type="password"
-              placeholder={settings['fyers.token'] ? 'Saved — enter new value to change' : 'Paste Fyers access token'}
+              placeholder={settings['fyers.token'] ? 'Saved — enter new value to change' : 'Paste Fyers JWT token'}
               value={token}
               onChange={e => setToken(e.target.value)}
             />
-            <p className="text-xs text-muted-foreground">Access token from Fyers API login. The auth header is sent as app_id:access_token.</p>
+            <p className="text-xs text-muted-foreground">JWT token from Fyers web session. Copy from browser DevTools network tab.</p>
           </div>
 
           <div className="flex gap-2 pt-2">
-            <Button onClick={handleSave} disabled={saving || (!token && !appId)}>
-              {saving ? 'Saving...' : 'Save'}
+            <Button onClick={handleSave} disabled={saving || !token}>
+              {saving ? 'Saving...' : 'Save Token'}
             </Button>
           </div>
         </CardContent>
