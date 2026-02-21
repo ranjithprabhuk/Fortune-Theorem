@@ -9,13 +9,22 @@ import type { Candle, Tick, CandleInterval } from '@shared/types'
 
 /** Interval durations in milliseconds */
 const INTERVAL_MS: Record<CandleInterval, number> = {
+  '5s': 5_000,
+  '10s': 10_000,
+  '15s': 15_000,
+  '30s': 30_000,
+  '45s': 45_000,
   '1m': 60_000,
+  '2m': 120_000,
   '3m': 180_000,
   '5m': 300_000,
   '10m': 600_000,
   '15m': 900_000,
+  '20m': 1_200_000,
   '30m': 1_800_000,
   '1h': 3_600_000,
+  '2h': 7_200_000,
+  '4h': 14_400_000,
   '1d': 86_400_000,
 }
 

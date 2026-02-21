@@ -11,7 +11,11 @@ export interface Candle {
   oi: number
 }
 
-export type CandleInterval = '1m' | '3m' | '5m' | '10m' | '15m' | '30m' | '1h' | '1d'
+export type CandleInterval =
+  | '5s' | '10s' | '15s' | '30s' | '45s'
+  | '1m' | '2m' | '3m' | '5m' | '10m' | '15m' | '20m' | '30m'
+  | '1h' | '2h' | '4h'
+  | '1d'
 
 /** Real-time tick from WebSocket */
 export interface Tick {

@@ -13,20 +13,23 @@ export const FYERS_HEADERS = {
 
 /** Map our DB interval → Fyers resolution */
 const INTERVAL_TO_FYERS: Record<string, string> = {
-  '1m': '1',
-  '3m': '3',
-  '5m': '5',
-  '10m': '10',
-  '15m': '15',
-  '30m': '30',
-  '1h': '60',
+  '5s': '5S', '10s': '10S', '15s': '15S', '30s': '30S', '45s': '45S',
+  '1m': '1', '2m': '2', '3m': '3', '5m': '5', '10m': '10',
+  '15m': '15', '20m': '20', '30m': '30',
+  '1h': '60', '2h': '120', '4h': '240',
   '1d': 'D',
 }
 
+/** All Fyers-supported intervals (DB format) */
+export const FYERS_INTERVALS = Object.keys(INTERVAL_TO_FYERS)
+
 /** Max days per request for each interval type */
 const MAX_RANGE_DAYS: Record<string, number> = {
-  '1m': 100, '3m': 100, '5m': 100, '10m': 100,
-  '15m': 100, '30m': 100, '1h': 100, '1d': 366,
+  '5s': 30, '10s': 30, '15s': 30, '30s': 30, '45s': 30,
+  '1m': 100, '2m': 100, '3m': 100, '5m': 100, '10m': 100,
+  '15m': 100, '20m': 100, '30m': 100,
+  '1h': 100, '2h': 100, '4h': 100,
+  '1d': 366,
 }
 
 /** Rate limiter: 5 req/sec (conservative, Fyers allows ~10) */
@@ -77,7 +80,7 @@ async function fetchChunk(params: FyersFetchParams): Promise<Candle[]> {
 
   const dataReq = Math.floor(Date.now() / 1000)
   const rangeSecs = toEpoch - fromEpoch
-  const resolutionSecs = resolution === 'D' ? 86400 : parseInt(resolution) * 60
+  const resolutionSecs = resolution === 'D' ? 86400 : resolution.endsWith('S') ? parseInt(resolution) : parseInt(resolution) * 60
   const countback = Math.min(Math.ceil(rangeSecs / resolutionSecs), 50000)
   const url = `${BASE_URL}?symbol=${encodeURIComponent(fyersSymbol)}&resolution=${resolution}&from=${fromEpoch}&to=${toEpoch}&token_id=${encodeURIComponent(token)}&dataReq=${dataReq}&contFlag=0&countback=${countback}&currencyCode=INR`
 

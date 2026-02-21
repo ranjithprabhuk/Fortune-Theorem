@@ -32,4 +32,9 @@ export const brokerEnum = pgEnum('broker_enum', ['zerodha', 'flattrade'])
 
 export const fetchStatusEnum = pgEnum('fetch_status_enum', ['pending', 'running', 'completed', 'failed'])
 
-export const candleIntervalEnum = pgEnum('candle_interval_enum', ['1m', '3m', '5m', '10m', '15m', '30m', '1h', '1d'])
+export const candleIntervalEnum = pgEnum('candle_interval_enum', [
+  '5s', '10s', '15s', '30s', '45s',
+  '1m', '2m', '3m', '5m', '10m', '15m', '20m', '30m',
+  '1h', '2h', '4h',
+  '1d',
+])

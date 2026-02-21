@@ -13,10 +13,18 @@ export interface InstrumentResult {
 }
 
 export interface FetchResult {
-  jobId: number
+  jobId?: number
   candlesFetched: number
   candlesStored: number
   errors: string[]
+  durationMs: number
+}
+
+export interface BatchFetchResult {
+  symbol: string
+  intervals: Array<{ interval: string; candlesFetched: number; candlesStored: number; error?: string }>
+  totalFetched: number
+  totalStored: number
   durationMs: number
 }
 
@@ -44,6 +52,7 @@ interface HistoricalFetchState {
   // Fetch
   fetching: boolean
   lastResult: FetchResult | null
+  batchResult: BatchFetchResult | null
   error: string | null
 
   // Coverage
@@ -77,6 +86,11 @@ interface HistoricalFetchState {
     to: string
     interval: string
   }) => Promise<void>
+  startFyersFetchAll: (params: {
+    instrumentToken: number
+    from: string
+    to: string
+  }) => Promise<void>
   deleteCandles: (token: number, interval: string) => Promise<void>
   fetchCoverage: (token: number, interval: string) => Promise<void>
   clearResults: () => void
@@ -88,6 +102,7 @@ export const useHistoricalFetchStore = create<HistoricalFetchState>((set) => ({
   selectedInstrument: null,
   fetching: false,
   lastResult: null,
+  batchResult: null,
   error: null,
   coverage: null,
   syncing: false,
@@ -127,7 +142,7 @@ export const useHistoricalFetchStore = create<HistoricalFetchState>((set) => ({
   },
 
   startFetch: async (params) => {
-    set({ fetching: true, error: null, lastResult: null })
+    set({ fetching: true, error: null, lastResult: null, batchResult: null })
     try {
       const res = await api.post<FetchResult>('/market-data/fetch', params)
       if (res.success && res.data) {
@@ -141,7 +156,7 @@ export const useHistoricalFetchStore = create<HistoricalFetchState>((set) => ({
   },
 
   startFyersFetch: async (params) => {
-    set({ fetching: true, error: null, lastResult: null })
+    set({ fetching: true, error: null, lastResult: null, batchResult: null })
     try {
       const res = await api.post<FetchResult>('/market-data/fetch-fyers', params)
       if (res.success && res.data) {
@@ -151,6 +166,20 @@ export const useHistoricalFetchStore = create<HistoricalFetchState>((set) => ({
       }
     } catch (err) {
       set({ error: err instanceof Error ? err.message : 'Fyers fetch failed', fetching: false })
+    }
+  },
+
+  startFyersFetchAll: async (params) => {
+    set({ fetching: true, error: null, lastResult: null, batchResult: null })
+    try {
+      const res = await api.post<BatchFetchResult>('/market-data/fetch-fyers-all', params)
+      if (res.success && res.data) {
+        set({ batchResult: res.data, fetching: false })
+      } else {
+        set({ error: res.error?.message ?? 'Fyers batch fetch failed', fetching: false })
+      }
+    } catch (err) {
+      set({ error: err instanceof Error ? err.message : 'Fyers batch fetch failed', fetching: false })
     }
   },
 
@@ -176,6 +205,6 @@ export const useHistoricalFetchStore = create<HistoricalFetchState>((set) => ({
   },
 
   clearResults: () => {
-    set({ lastResult: null, error: null, coverage: null })
+    set({ lastResult: null, batchResult: null, error: null, coverage: null })
   },
 }))
