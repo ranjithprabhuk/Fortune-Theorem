@@ -68,8 +68,11 @@ export const settingsRoutes = new Elysia({ prefix: '/api/settings' })
         return { success: true, data: { message: 'Token is valid.', candles: data.candles?.length ?? 0 } }
       }
 
-      // Return full response for debugging
-      return { success: false, error: { code: 'INVALID', message: data.message || 'Token validation failed.' }, debug: { status: res.status, s: data.s, code: data.code } }
+      // Return full response + curl for debugging
+      const headers = { authorization: token, ...FYERS_HEADERS }
+      const curlHeaders = Object.entries(headers).map(([k, v]) => `-H '${k}: ${v}'`).join(' \\\n  ')
+      const curl = `curl '${url}' \\\n  ${curlHeaders}`
+      return { success: false, error: { code: 'INVALID', message: data.message || 'Token validation failed.' }, debug: { status: res.status, s: data.s, code: data.code, tokenLength: token.length, tokenType: typeof token, tokenStart: token.slice(0, 20), curl } }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Validation request failed'
       return { success: false, error: { code: 'ERROR', message: msg } }
