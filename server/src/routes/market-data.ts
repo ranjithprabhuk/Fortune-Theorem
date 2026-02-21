@@ -1,10 +1,12 @@
 import { Elysia } from 'elysia'
 import { db } from '../db/client'
-import { candles, instruments } from '../db/schema'
+import { candles, instruments, settings } from '../db/schema'
 import { eq, and, gte, lte, like, or, sql } from 'drizzle-orm'
 import { startFetchJob, detectGaps, getDataCoverage } from '../engine/data/fetch-engine'
 import { fetchInstrumentMaster } from '../adapters/zerodha/instruments'
 import { getValidEnctoken } from '../adapters/zerodha/auth'
+import { fetchFyersHistorical } from '../adapters/fyers/historical'
+import { populateFyersSymbols } from '../adapters/fyers/symbols'
 import { zerodhaAdapter } from '../startup'
 import { log } from '../utils/logger'
 import type { Exchange } from '@shared/types'
@@ -101,6 +103,126 @@ export const marketDataRoutes = new Elysia({ prefix: '/api/market-data' })
     return { success: true, data: result }
   })
 
+  // ─── Fyers Historical Fetch ──────────────────────────────────
+
+  .post('/fetch-fyers', async ({ body }) => {
+    const { instrumentToken, from, to, interval } = body as {
+      instrumentToken: number
+      from: string
+      to: string
+      interval: string
+    }
+
+    const startTime = Date.now()
+
+    // Look up instrument to get fyersSymbol
+    const [inst] = await db.select()
+      .from(instruments)
+      .where(eq(instruments.instrumentToken, instrumentToken))
+      .limit(1)
+
+    if (!inst) {
+      return { success: false, error: { code: 'NOT_FOUND', message: 'Instrument not found' } }
+    }
+
+    if (!inst.fyersSymbol) {
+      return { success: false, error: { code: 'NO_FYERS_SYMBOL', message: `No Fyers symbol mapped for ${inst.tradingsymbol}. Run instrument sync first.` } }
+    }
+
+    // Get Fyers token from settings
+    const [tokenRow] = await db.select().from(settings).where(eq(settings.key, 'fyers.token'))
+    const fyersToken = tokenRow?.value as string | undefined
+
+    if (!fyersToken) {
+      return { success: false, error: { code: 'NO_TOKEN', message: 'Fyers token not configured. Add it in Settings.' } }
+    }
+
+    try {
+      const fetchedCandles = await fetchFyersHistorical({
+        fyersSymbol: inst.fyersSymbol,
+        instrumentToken,
+        interval,
+        from: new Date(from),
+        to: new Date(to),
+        token: fyersToken,
+      })
+
+      log.info(`[Fyers] Fetched ${fetchedCandles.length} candles for ${inst.fyersSymbol}`)
+
+      let totalStored = 0
+      if (fetchedCandles.length > 0) {
+        const BATCH_SIZE = 1000
+        for (let i = 0; i < fetchedCandles.length; i += BATCH_SIZE) {
+          const batch = fetchedCandles.slice(i, i + BATCH_SIZE)
+          const values = batch.map(c => ({
+            timestamp: new Date(c.timestamp),
+            instrumentToken: c.instrumentToken,
+            interval: c.interval,
+            open: c.open.toString(),
+            high: c.high.toString(),
+            low: c.low.toString(),
+            close: c.close.toString(),
+            volume: c.volume,
+            oi: c.oi || null,
+          }))
+
+          await db.insert(candles)
+            .values(values)
+            .onConflictDoUpdate({
+              target: [candles.timestamp, candles.instrumentToken, candles.interval],
+              set: {
+                open: sql`EXCLUDED.open`,
+                high: sql`EXCLUDED.high`,
+                low: sql`EXCLUDED.low`,
+                close: sql`EXCLUDED.close`,
+                volume: sql`EXCLUDED.volume`,
+                oi: sql`EXCLUDED.oi`,
+              },
+            })
+
+          totalStored += batch.length
+        }
+      }
+
+      return {
+        success: true,
+        data: {
+          candlesFetched: fetchedCandles.length,
+          candlesStored: totalStored,
+          durationMs: Date.now() - startTime,
+          errors: [],
+        },
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Fyers fetch failed'
+      log.error(`[Fyers] Fetch error: ${msg}`)
+
+      if (msg === 'FYERS_AUTH_EXPIRED') {
+        return { success: false, error: { code: 'AUTH_EXPIRED', message: 'Fyers token expired or invalid. Update it in Settings.' } }
+      }
+      return { success: false, error: { code: 'FETCH_FAILED', message: msg } }
+    }
+  })
+
+  // ─── Delete Candles ─────────────────────────────────────────
+
+  .delete('/candles/:token/:interval', async ({ params, query }) => {
+    const token = parseInt(params.token)
+    const { from, to } = query as { from?: string; to?: string }
+
+    const conditions = [
+      eq(candles.instrumentToken, token),
+      eq(candles.interval, params.interval as any),
+    ]
+
+    if (from) conditions.push(gte(candles.timestamp, new Date(from)))
+    if (to) conditions.push(lte(candles.timestamp, new Date(to)))
+
+    await db.delete(candles).where(and(...conditions))
+
+    return { success: true, data: { deleted: true } }
+  })
+
   // ─── Gap Detection ────────────────────────────────────────────
 
   .get('/gaps/:token', async ({ params, query }) => {
@@ -194,6 +316,14 @@ export const marketDataRoutes = new Elysia({ prefix: '/api/market-data' })
         errors.push(msg)
         log.error(`[InstrumentSync] ${exchange}: ${msg}`)
       }
+    }
+
+    // Auto-populate Fyers symbols for newly synced instruments
+    try {
+      const fyersUpdated = await populateFyersSymbols()
+      if (fyersUpdated > 0) log.info(`[InstrumentSync] Populated ${fyersUpdated} Fyers symbols`)
+    } catch (err) {
+      log.warn(`[InstrumentSync] Failed to populate Fyers symbols: ${err}`)
     }
 
     log.info(`[InstrumentSync] Done: ${totalSynced} synced, ${totalFailed} skipped`)

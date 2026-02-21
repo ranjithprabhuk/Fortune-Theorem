@@ -53,6 +53,9 @@ interface HistoricalFetchState {
   syncing: boolean
   syncResult: SyncResult | null
 
+  // Delete
+  deleting: boolean
+
   // Actions
   syncInstruments: (exchanges?: string[]) => Promise<void>
 
@@ -68,6 +71,13 @@ interface HistoricalFetchState {
     includeOI: boolean
     continuous: boolean
   }) => Promise<void>
+  startFyersFetch: (params: {
+    instrumentToken: number
+    from: string
+    to: string
+    interval: string
+  }) => Promise<void>
+  deleteCandles: (token: number, interval: string) => Promise<void>
   fetchCoverage: (token: number, interval: string) => Promise<void>
   clearResults: () => void
 }
@@ -82,6 +92,7 @@ export const useHistoricalFetchStore = create<HistoricalFetchState>((set) => ({
   coverage: null,
   syncing: false,
   syncResult: null,
+  deleting: false,
 
   syncInstruments: async (exchanges) => {
     set({ syncing: true, syncResult: null, error: null })
@@ -126,6 +137,34 @@ export const useHistoricalFetchStore = create<HistoricalFetchState>((set) => ({
       }
     } catch (err) {
       set({ error: err instanceof Error ? err.message : 'Fetch failed', fetching: false })
+    }
+  },
+
+  startFyersFetch: async (params) => {
+    set({ fetching: true, error: null, lastResult: null })
+    try {
+      const res = await api.post<FetchResult>('/market-data/fetch-fyers', params)
+      if (res.success && res.data) {
+        set({ lastResult: res.data, fetching: false })
+      } else {
+        set({ error: res.error?.message ?? 'Fyers fetch failed', fetching: false })
+      }
+    } catch (err) {
+      set({ error: err instanceof Error ? err.message : 'Fyers fetch failed', fetching: false })
+    }
+  },
+
+  deleteCandles: async (token, interval) => {
+    set({ deleting: true, error: null })
+    try {
+      const res = await api.delete(`/market-data/candles/${token}/${interval}`)
+      if (res.success) {
+        set({ deleting: false, coverage: null })
+      } else {
+        set({ error: res.error?.message ?? 'Delete failed', deleting: false })
+      }
+    } catch (err) {
+      set({ error: err instanceof Error ? err.message : 'Delete failed', deleting: false })
     }
   },
 

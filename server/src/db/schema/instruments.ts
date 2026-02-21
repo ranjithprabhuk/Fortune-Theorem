@@ -16,6 +16,7 @@ export const instruments = pgTable('instruments', {
   strike: numeric('strike', { precision: 12, scale: 2 }),
   flattradeSymbol: varchar('flattrade_tsym', { length: 100 }),
   flattradeToken: varchar('flattrade_token', { length: 50 }),
+  fyersSymbol: varchar('fyers_symbol', { length: 100 }),
   isActive: boolean('is_active').default(true),
   fetchHistorical: boolean('fetch_historical').default(false),
   fetchFrom: date('fetch_from'),

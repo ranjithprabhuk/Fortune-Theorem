@@ -40,7 +40,8 @@ export default function HistoricalData() {
     fetching, lastResult, error,
     coverage,
     syncing, syncResult,
-    searchInstruments, selectInstrument, startFetch, fetchCoverage, clearResults,
+    deleting,
+    searchInstruments, selectInstrument, startFetch, startFyersFetch, deleteCandles, fetchCoverage, clearResults,
     syncInstruments,
   } = useHistoricalFetchStore()
 
@@ -111,6 +112,26 @@ export default function HistoricalData() {
     })
     // Refresh coverage after fetch
     fetchCoverage(selectedInstrument.instrumentToken, INTERVAL_TO_DB[interval] ?? '1m')
+  }
+
+  async function handleFyersFetch() {
+    if (!selectedInstrument) return
+    const dbInterval = INTERVAL_TO_DB[interval] ?? '1m'
+    await startFyersFetch({
+      instrumentToken: selectedInstrument.instrumentToken,
+      from: fromDate,
+      to: toDate,
+      interval: dbInterval,
+    })
+    fetchCoverage(selectedInstrument.instrumentToken, dbInterval)
+  }
+
+  async function handleDeleteData() {
+    if (!selectedInstrument) return
+    if (!confirm(`Delete all ${INTERVAL_TO_DB[interval] ?? interval} candles for ${selectedInstrument.tradingsymbol}?`)) return
+    const dbInterval = INTERVAL_TO_DB[interval] ?? '1m'
+    await deleteCandles(selectedInstrument.instrumentToken, dbInterval)
+    fetchCoverage(selectedInstrument.instrumentToken, dbInterval)
   }
 
   return (
@@ -255,7 +276,15 @@ export default function HistoricalData() {
               disabled={!selectedInstrument || fetching || !fromDate || !toDate}
               className="flex-1"
             >
-              {fetching ? 'Fetching...' : 'Fetch Historical Data'}
+              {fetching ? 'Fetching...' : 'Fetch from Zerodha'}
+            </Button>
+            <Button
+              variant="outline"
+              onClick={handleFyersFetch}
+              disabled={!selectedInstrument || fetching || !fromDate || !toDate}
+              className="flex-1"
+            >
+              {fetching ? 'Fetching...' : 'Fetch from Fyers'}
             </Button>
             <Button
               variant="outline"
@@ -319,7 +348,19 @@ export default function HistoricalData() {
       {selectedInstrument && coverage && (
         <Card>
           <CardHeader className="pb-3">
-            <CardTitle className="text-base">Data Coverage</CardTitle>
+            <div className="flex items-center justify-between">
+              <CardTitle className="text-base">Data Coverage</CardTitle>
+              {coverage.totalCandles > 0 && (
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  onClick={handleDeleteData}
+                  disabled={deleting}
+                >
+                  {deleting ? 'Deleting...' : 'Delete Historical Data'}
+                </Button>
+              )}
+            </div>
           </CardHeader>
           <CardContent>
             <div className="grid grid-cols-2 gap-2 text-sm">

@@ -11,6 +11,7 @@ import { api } from '@/services/api'
 const SECTIONS = [
   { id: 'broker-zerodha', label: 'Zerodha', icon: '📊' },
   { id: 'broker-flattrade', label: 'Flattrade', icon: '💹' },
+  { id: 'broker-fyers', label: 'Fyers', icon: '📈' },
   { id: 'risk', label: 'Risk Management', icon: '🛡' },
   { id: 'trading', label: 'Trading Preferences', icon: '⚙' },
   { id: 'data', label: 'Data Management', icon: '💾' },
@@ -80,6 +81,9 @@ export default function Settings() {
         )}
         {activeSection === 'broker-flattrade' && (
           <FlattradeSettings settings={settings} onUpdate={updateSetting} onSave={saveSetting} saving={saving} />
+        )}
+        {activeSection === 'broker-fyers' && (
+          <FyersSettings settings={settings} onUpdate={updateSetting} onSave={saveSetting} saving={saving} />
         )}
         {activeSection === 'risk' && (
           <RiskSettings settings={settings} onUpdate={updateSetting} onSave={saveSetting} saving={saving} />
@@ -333,6 +337,50 @@ function FlattradeSettings({ settings, onUpdate, onSave, saving }: SectionProps)
               {saving ? 'Saving...' : 'Save Configuration'}
             </Button>
             <Button variant="outline">Connect Flattrade</Button>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  )
+}
+
+function FyersSettings({ settings, onSave, saving }: SectionProps) {
+  const [token, setToken] = useState('')
+
+  async function handleSave() {
+    if (token) await onSave('fyers.token', token)
+    setToken('')
+  }
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-xl font-semibold">Fyers Configuration</h1>
+        <p className="text-sm text-muted-foreground mt-1">Alternate historical data source with volume for indices (NIFTY50, BANKNIFTY).</p>
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">API Token</CardTitle>
+          <CardDescription>Paste your Fyers JWT token here. This token is used only for fetching historical data with volume.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="fyers-token">Token</Label>
+            <Input
+              id="fyers-token"
+              type="password"
+              placeholder={settings['fyers.token'] ? 'Saved — enter new value to change' : 'Paste Fyers JWT token'}
+              value={token}
+              onChange={e => setToken(e.target.value)}
+            />
+            <p className="text-xs text-muted-foreground">JWT token from Fyers API. Used for historical candle data with volume on indices.</p>
+          </div>
+
+          <div className="flex gap-2 pt-2">
+            <Button onClick={handleSave} disabled={saving || !token}>
+              {saving ? 'Saving...' : 'Save Token'}
+            </Button>
           </div>
         </CardContent>
       </Card>
