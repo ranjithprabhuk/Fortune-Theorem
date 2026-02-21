@@ -64,8 +64,8 @@ export const optimizerRoutes = new Elysia({ prefix: '/api/optimizer' })
       ? countCombinations(body.parameterRanges)
       : (body.maxCombinations ?? 200)
 
-    if (totalCombos > 5000) {
-      return { success: false, error: { code: 'TOO_MANY', message: `Too many combinations (${totalCombos}). Reduce ranges or use random search.` } }
+    if (totalCombos > 10000) {
+      return { success: false, error: { code: 'TOO_MANY', message: `Too many combinations (${totalCombos.toLocaleString()}). Use random search or reduce parameter ranges. Grid search limit is 10,000.` } }
     }
 
     // Create optimization record

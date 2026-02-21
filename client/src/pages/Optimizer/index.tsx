@@ -265,10 +265,21 @@ export default function Optimizer() {
             </div>
           )}
           <p className="text-[10px] text-muted-foreground mt-1">
-            Total: <span className={`font-mono ${totalCombinations > 500 ? 'text-yellow-400' : ''}`}>
+            Total: <span className={`font-mono ${totalCombinations > 10000 ? 'text-red-400' : totalCombinations > 500 ? 'text-yellow-400' : ''}`}>
               {totalCombinations.toLocaleString()}
             </span> combinations
           </p>
+          {searchMethod === 'grid' && totalCombinations > 10000 && (
+            <p className="text-[10px] text-red-400 mt-0.5">
+              Grid limit is 10,000.{' '}
+              <button className="underline hover:text-red-300" onClick={() => setSearchMethod('random')}>
+                Switch to random search
+              </button>
+            </p>
+          )}
+          {searchMethod === 'grid' && totalCombinations > 500 && totalCombinations <= 10000 && (
+            <p className="text-[10px] text-yellow-400 mt-0.5">Large grid — may take a while</p>
+          )}
         </div>
 
         {/* Fitness Function */}
@@ -349,7 +360,7 @@ export default function Optimizer() {
         {/* Run Button */}
         <Button
           onClick={handleRun}
-          disabled={!strategyId || paramRanges.length === 0 || loading || isRunning}
+          disabled={!strategyId || paramRanges.length === 0 || loading || isRunning || (searchMethod === 'grid' && totalCombinations > 10000)}
           className="w-full h-9 text-xs"
         >
           {isRunning ? 'Running...' : loading ? 'Starting...' : 'Run Optimization'}
