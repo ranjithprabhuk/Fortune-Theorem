@@ -126,6 +126,18 @@ export default function HistoricalData() {
           <Button
             variant="outline"
             size="sm"
+            onClick={() => {
+              const a = document.createElement('a')
+              a.href = 'https://api.kite.trade/instruments'
+              a.download = 'instruments.csv'
+              a.click()
+            }}
+          >
+            Download Instruments CSV
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
             onClick={() => syncInstruments(['NSE', 'NFO'])}
             disabled={syncing}
           >
