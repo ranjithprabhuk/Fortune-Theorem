@@ -39,6 +39,41 @@ export const settingsRoutes = new Elysia({ prefix: '/api/settings' })
     return { success: !result.error, data: result }
   })
 
+  .post('/validate-fyers', async () => {
+    const [tokenRow] = await db.select().from(settings).where(eq(settings.key, 'fyers.token'))
+    const token = (tokenRow?.value as string | undefined)?.trim()
+
+    if (!token) {
+      return { success: false, error: { code: 'NO_TOKEN', message: 'No Fyers token saved.' } }
+    }
+
+    try {
+      const now = Math.floor(Date.now() / 1000)
+      const dayAgo = now - 86400
+      const url = `https://api-t1.fyers.in/indus/history?symbol=${encodeURIComponent('NSE:NIFTY50-INDEX')}&resolution=D&date_format=1&from=${dayAgo}&to=${now}&contFlag=0`
+
+      const res = await fetch(url, {
+        headers: { Authorization: token },
+      })
+
+      const body = await res.text()
+
+      if (res.status === 401 || res.status === 403) {
+        return { success: false, error: { code: 'AUTH_EXPIRED', message: 'Token is invalid or expired.' } }
+      }
+
+      const data = JSON.parse(body)
+      if (data.s === 'ok') {
+        return { success: true, data: { message: 'Token is valid.', candles: data.candles?.length ?? 0 } }
+      }
+
+      return { success: false, error: { code: 'INVALID', message: data.message || 'Token validation failed.' } }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Validation request failed'
+      return { success: false, error: { code: 'ERROR', message: msg } }
+    }
+  })
+
   .put('/:key', async ({ params, body }) => {
     const [existing] = await db.select().from(settings).where(eq(settings.key, params.key))
     if (!existing) {

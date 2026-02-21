@@ -346,10 +346,30 @@ function FlattradeSettings({ settings, onUpdate, onSave, saving }: SectionProps)
 
 function FyersSettings({ settings, onSave, saving }: SectionProps) {
   const [token, setToken] = useState('')
+  const [validating, setValidating] = useState(false)
+  const [validationResult, setValidationResult] = useState<{ ok: boolean; message: string } | null>(null)
 
   async function handleSave() {
     if (token) await onSave('fyers.token', token)
     setToken('')
+    setValidationResult(null)
+  }
+
+  async function handleValidate() {
+    setValidating(true)
+    setValidationResult(null)
+    try {
+      const res = await api.post<{ message: string; candles?: number }>('/settings/validate-fyers', {})
+      if (res.success) {
+        setValidationResult({ ok: true, message: res.data?.message || 'Token is valid.' })
+      } else {
+        setValidationResult({ ok: false, message: res.error?.message || 'Validation failed.' })
+      }
+    } catch {
+      setValidationResult({ ok: false, message: 'Request failed.' })
+    } finally {
+      setValidating(false)
+    }
   }
 
   return (
@@ -381,7 +401,16 @@ function FyersSettings({ settings, onSave, saving }: SectionProps) {
             <Button onClick={handleSave} disabled={saving || !token}>
               {saving ? 'Saving...' : 'Save Token'}
             </Button>
+            <Button variant="outline" onClick={handleValidate} disabled={validating || !settings['fyers.token']}>
+              {validating ? 'Validating...' : 'Validate Token'}
+            </Button>
           </div>
+
+          {validationResult && (
+            <p className={`text-sm ${validationResult.ok ? 'text-green-500' : 'text-red-500'}`}>
+              {validationResult.message}
+            </p>
+          )}
         </CardContent>
       </Card>
     </div>
