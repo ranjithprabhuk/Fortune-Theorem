@@ -200,7 +200,19 @@ export const marketDataRoutes = new Elysia({ prefix: '/api/market-data' })
       if (msg === 'FYERS_AUTH_EXPIRED') {
         return { success: false, error: { code: 'AUTH_EXPIRED', message: 'Fyers token expired or invalid. Update it in Settings.' } }
       }
-      return { success: false, error: { code: 'FETCH_FAILED', message: msg } }
+      return {
+        success: false,
+        error: { code: 'FETCH_FAILED', message: msg },
+        debug: {
+          fyersSymbol: inst.fyersSymbol,
+          tradingsymbol: inst.tradingsymbol,
+          instrumentType: inst.instrumentType,
+          exchange: inst.exchange,
+          interval,
+          from,
+          to,
+        },
+      }
     }
   })
 
