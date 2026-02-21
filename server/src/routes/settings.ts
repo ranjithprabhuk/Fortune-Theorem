@@ -51,7 +51,7 @@ export const settingsRoutes = new Elysia({ prefix: '/api/settings' })
     try {
       const now = Math.floor(Date.now() / 1000)
       const dayAgo = now - 86400
-      const url = `https://api-t1.fyers.in/indus/history?symbol=${encodeURIComponent('NSE:NIFTY50-INDEX')}&resolution=D&date_format=1&from=${dayAgo}&to=${now}&contFlag=0&currencyCode=INR&token_id=${encodeURIComponent(token)}`
+      const url = `https://api-t1.fyers.in/indus/history?symbol=${encodeURIComponent('NSE:NIFTY50-INDEX')}&resolution=D&from=${dayAgo}&to=${now}&token_id=${encodeURIComponent(token)}&contFlag=0&countback=10&currencyCode=INR`
 
       const res = await fetch(url, {
         headers: { authorization: token, ...FYERS_HEADERS },
