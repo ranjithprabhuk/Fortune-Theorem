@@ -3,6 +3,7 @@ import { Elysia, t } from 'elysia'
 import { db } from '../db/client'
 import { settings } from '../db/schema'
 import { eq } from 'drizzle-orm'
+import { runMigrations } from '../db/run-migrations'
 
 // Keys that should never be sent to the frontend
 const SENSITIVE_KEYS = ['zerodha.password', 'zerodha.totp_secret', 'flattrade.api_secret', 'fyers.token']
@@ -31,6 +32,11 @@ export const settingsRoutes = new Elysia({ prefix: '/api/settings' })
       return { success: true, data: { key: row.key, value: row.value ? '••••••••' : '' } }
     }
     return { success: true, data: { key: row.key, value: row.value } }
+  })
+
+  .post('/run-migrations', async () => {
+    const result = await runMigrations()
+    return { success: !result.error, data: result }
   })
 
   .put('/:key', async ({ params, body }) => {

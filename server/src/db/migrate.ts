@@ -2,13 +2,17 @@ import postgres from 'postgres'
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
+/**
+ * Standalone CLI migration runner.
+ * Uses its own DB connection (not the server's shared pool).
+ * Run with: bun server/src/db/migrate.ts
+ */
 const connectionString = process.env.DATABASE_URL ?? 'postgresql://postgres:postgres@localhost:5432/fortune_theorem'
 
 async function migrate() {
   const sql = postgres(connectionString, { max: 1 })
 
   try {
-    // Ensure migrations tracking table exists
     await sql`
       CREATE TABLE IF NOT EXISTS _migrations (
         id SERIAL PRIMARY KEY,
@@ -22,7 +26,6 @@ async function migrate() {
     const sqlFiles = files.filter(f => f.endsWith('.sql')).sort()
 
     for (const file of sqlFiles) {
-      // Check if already applied
       const [existing] = await sql`SELECT id FROM _migrations WHERE name = ${file}`
       if (existing) {
         console.log(`  skip: ${file} (already applied)`)

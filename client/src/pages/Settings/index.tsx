@@ -539,12 +539,59 @@ function DataSettings({ settings, onUpdate, onSave, saving }: SectionProps) {
 }
 
 function SystemSettings({ settings, onUpdate, onSave, saving }: SectionProps) {
+  const [migrating, setMigrating] = useState(false)
+  const [migrationResult, setMigrationResult] = useState<{ applied: string[]; skipped: string[]; error?: string } | null>(null)
+
+  async function handleRunMigrations() {
+    setMigrating(true)
+    setMigrationResult(null)
+    try {
+      const res = await api.post<{ applied: string[]; skipped: string[]; error?: string }>('/settings/run-migrations', {})
+      if (res.data) setMigrationResult(res.data)
+    } catch (err) {
+      setMigrationResult({ applied: [], skipped: [], error: err instanceof Error ? err.message : 'Failed to run migrations' })
+    }
+    setMigrating(false)
+  }
+
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-xl font-semibold">System Configuration</h1>
         <p className="text-sm text-muted-foreground mt-1">Server ports, logging, and WebSocket settings</p>
       </div>
+
+      <Card>
+        <CardHeader><CardTitle className="text-base">Database Migrations</CardTitle></CardHeader>
+        <CardContent className="space-y-4">
+          <p className="text-sm text-muted-foreground">Run pending database schema migrations. Safe to run multiple times — already-applied migrations are skipped.</p>
+          <Button onClick={handleRunMigrations} disabled={migrating}>
+            {migrating ? 'Running Migrations...' : 'Run Migrations'}
+          </Button>
+          {migrationResult && (
+            <div className="space-y-2 text-sm">
+              {migrationResult.error && (
+                <div className="p-3 bg-red-500/10 border border-red-500/20 rounded text-red-500">
+                  {migrationResult.error}
+                </div>
+              )}
+              {migrationResult.applied.length > 0 && (
+                <div className="p-3 bg-green-500/10 border border-green-500/20 rounded text-green-500">
+                  <p className="font-medium">Applied {migrationResult.applied.length} migration{migrationResult.applied.length > 1 ? 's' : ''}:</p>
+                  <ul className="mt-1 text-xs list-disc list-inside">
+                    {migrationResult.applied.map(m => <li key={m}>{m}</li>)}
+                  </ul>
+                </div>
+              )}
+              {migrationResult.applied.length === 0 && !migrationResult.error && (
+                <div className="p-3 bg-accent/30 rounded text-muted-foreground">
+                  All {migrationResult.skipped.length} migrations already applied. Nothing to do.
+                </div>
+              )}
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader><CardTitle className="text-base">Logging</CardTitle></CardHeader>
