@@ -46,6 +46,33 @@ export const marketDataRoutes = new Elysia({ prefix: '/api/market-data' })
     }
   })
 
+  // ─── Raw Zerodha Proxy (for debugging in browser network tab) ──
+
+  .get('/zerodha-raw/:token/:interval', async ({ params, query }) => {
+    const token = parseInt(params.token)
+    const { from, to } = query as { from?: string; to?: string }
+
+    const enctoken = await getValidEnctoken()
+    if (!enctoken) {
+      return { success: false, error: { code: 'AUTH_EXPIRED', message: 'Zerodha auth expired. Reconnect in Settings.' } }
+    }
+
+    const pad = (n: number) => n.toString().padStart(2, '0')
+    const fmtDate = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+
+    const fromDate = from ? new Date(from) : new Date(Date.now() - 86400000)
+    const toDate = to ? new Date(to) : new Date()
+
+    const url = `https://kite.zerodha.com/oms/instruments/historical/${token}/${params.interval}?from=${encodeURIComponent(fmtDate(fromDate))}&to=${encodeURIComponent(fmtDate(toDate))}`
+
+    const res = await fetch(url, {
+      headers: { Authorization: `enctoken ${enctoken}` },
+    })
+
+    const data = await res.json()
+    return { success: true, status: res.status, url, data }
+  })
+
   // ─── Data Fetch Jobs ──────────────────────────────────────────
 
   .post('/fetch', async ({ body }) => {

@@ -249,13 +249,26 @@ export default function HistoricalData() {
           </div>
 
           {/* Submit */}
-          <Button
-            onClick={handleSubmit}
-            disabled={!selectedInstrument || fetching || !fromDate || !toDate}
-            className="w-full"
-          >
-            {fetching ? 'Fetching...' : 'Fetch Historical Data'}
-          </Button>
+          <div className="flex gap-2">
+            <Button
+              onClick={handleSubmit}
+              disabled={!selectedInstrument || fetching || !fromDate || !toDate}
+              className="flex-1"
+            >
+              {fetching ? 'Fetching...' : 'Fetch Historical Data'}
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => {
+                if (!selectedInstrument) return
+                fetch(`http://localhost:3000/api/market-data/zerodha-raw/${selectedInstrument.instrumentToken}/${interval}?from=${fromDate}&to=${toDate}`)
+              }}
+              disabled={!selectedInstrument}
+              title="Makes a raw Zerodha API call — check browser Network tab for request/response"
+            >
+              Test Raw API
+            </Button>
+          </div>
         </CardContent>
       </Card>
 
