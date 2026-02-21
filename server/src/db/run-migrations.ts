@@ -28,7 +28,7 @@ export async function runMigrations(): Promise<MigrationResult> {
       )
     `
 
-    const migrationsDir = join(import.meta.dir, '../../../../db/migrations')
+    const migrationsDir = join(import.meta.dir, '../../../db/migrations')
     const files = await readdir(migrationsDir)
     const sqlFiles = files.filter(f => f.endsWith('.sql')).sort()
 
