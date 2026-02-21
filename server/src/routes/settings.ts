@@ -64,15 +64,15 @@ export const settingsRoutes = new Elysia({ prefix: '/api/settings' })
       }
 
       const data = JSON.parse(body)
-      if (data.s === 'ok') {
-        return { success: true, data: { message: 'Token is valid.', candles: data.candles?.length ?? 0 } }
+      // 'ok' = data returned, 'no_data' = valid auth but no candles for the time range (e.g. market closed)
+      if (data.s === 'ok' || data.s === 'no_data') {
+        const msg = data.s === 'ok'
+          ? `Token is valid. ${data.candles?.length ?? 0} candles returned.`
+          : 'Token is valid. (No market data for current time range — market may be closed.)'
+        return { success: true, data: { message: msg } }
       }
 
-      // Return full response + curl for debugging
-      const headers = { authorization: token, ...FYERS_HEADERS }
-      const curlHeaders = Object.entries(headers).map(([k, v]) => `-H '${k}: ${v}'`).join(' \\\n  ')
-      const curl = `curl '${url}' \\\n  ${curlHeaders}`
-      return { success: false, error: { code: 'INVALID', message: data.message || 'Token validation failed.' }, debug: { status: res.status, s: data.s, code: data.code, tokenLength: token.length, tokenType: typeof token, tokenStart: token.slice(0, 20), curl } }
+      return { success: false, error: { code: 'INVALID', message: data.message || 'Token validation failed.' } }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Validation request failed'
       return { success: false, error: { code: 'ERROR', message: msg } }
