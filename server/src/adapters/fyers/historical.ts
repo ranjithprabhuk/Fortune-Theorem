@@ -93,8 +93,16 @@ async function fetchChunk(params: FyersFetchParams): Promise<Candle[]> {
   }
 
   if (!res.ok) {
-    log.error(`[Fyers] ${res.status} — ${body.slice(0, 300)}`)
-    throw new Error(`Fyers data fetch failed (${res.status})`)
+    log.error(`[Fyers] ${res.status} — URL: ${url.replace(/token_id=[^&]+/, 'token_id=REDACTED')}`)
+    log.error(`[Fyers] Response: ${body.slice(0, 500)}`)
+    // Parse error message from response if possible
+    try {
+      const errData = JSON.parse(body)
+      throw new Error(`Fyers: ${errData.message || `HTTP ${res.status}`} (code: ${errData.code})`)
+    } catch (e) {
+      if (e instanceof Error && e.message.startsWith('Fyers:')) throw e
+      throw new Error(`Fyers data fetch failed (${res.status})`)
+    }
   }
 
   let data: {
