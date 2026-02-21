@@ -7,6 +7,7 @@ const navItems = [
   { path: '/', label: 'Dashboard', icon: 'D' },
   { path: '/strategies', label: 'Strategies', icon: 'S' },
   { path: '/backtest', label: 'Backtest', icon: 'B' },
+  { path: '/optimizer', label: 'Optimizer', icon: 'Z' },
   { path: '/paper-trading', label: 'Paper Trading', icon: 'P' },
   { path: '/live-trading', label: 'Live Trading', icon: 'L' },
   { path: '/trade-monitor', label: 'Trade Monitor', icon: 'T' },

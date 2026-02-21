@@ -1,5 +1,6 @@
 import type { Tick } from './market'
 import type { Order, Position, TradeMode } from './trading'
+import type { OptimizationProgress } from './optimizer'
 
 /** WebSocket messages from server to client */
 export type ServerMessage =
@@ -11,6 +12,7 @@ export type ServerMessage =
   | { type: 'pnl:update'; data: PnlUpdate }
   | { type: 'claude:token'; data: ClaudeToken }
   | { type: 'backtest:progress'; data: BacktestProgress }
+  | { type: 'optimization:progress'; data: OptimizationProgress }
   | { type: 'alert'; data: Alert }
   | { type: 'broker:status'; data: BrokerStatusEvent }
 

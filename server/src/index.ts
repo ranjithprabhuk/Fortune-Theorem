@@ -32,6 +32,7 @@ import { marketDataRoutes } from './routes/market-data'
 import { strategyRoutes } from './routes/strategies'
 import { tradeRoutes, orderRoutes, positionRoutes, portfolioRoutes } from './routes/trades'
 import { backtestRoutes } from './routes/backtests'
+import { optimizerRoutes } from './routes/optimizer'
 import { watchlistRoutes } from './routes/watchlists'
 import { aiRoutes } from './routes/ai'
 import { paperTradingRoutes } from './routes/paper-trading'
@@ -91,6 +92,7 @@ const app = new Elysia()
   .use(positionRoutes)
   .use(portfolioRoutes)
   .use(backtestRoutes)
+  .use(optimizerRoutes)
   .use(watchlistRoutes)
   .use(aiRoutes)
   .use(paperTradingRoutes)

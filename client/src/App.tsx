@@ -6,6 +6,7 @@ import { AppShell } from '@/components/layout/AppShell'
 const Dashboard = lazy(() => import('@/pages/Dashboard'))
 const StrategyBuilder = lazy(() => import('@/pages/StrategyBuilder'))
 const Backtest = lazy(() => import('@/pages/Backtest'))
+const Optimizer = lazy(() => import('@/pages/Optimizer'))
 const PaperTrading = lazy(() => import('@/pages/PaperTrading'))
 const LiveTrading = lazy(() => import('@/pages/LiveTrading'))
 const TradeMonitor = lazy(() => import('@/pages/TradeMonitor'))
@@ -36,6 +37,7 @@ export function App() {
             <Route path="/" element={<Dashboard />} />
             <Route path="/strategies" element={<StrategyBuilder />} />
             <Route path="/backtest" element={<Backtest />} />
+            <Route path="/optimizer" element={<Optimizer />} />
             <Route path="/paper-trading" element={<PaperTrading />} />
             <Route path="/live-trading" element={<LiveTrading />} />
             <Route path="/trade-monitor" element={<TradeMonitor />} />

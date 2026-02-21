@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useSearchParams, useNavigate } from 'react-router-dom'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -41,6 +41,7 @@ function metricsFromResults(r: Record<string, number>): MetricItem[] {
 
 export default function Backtest() {
   const [searchParams] = useSearchParams()
+  const navigate = useNavigate()
   const [chartTab, setChartTab] = useState<ChartTab>('equity')
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [runStrategyId, setRunStrategyId] = useState<number | null>(null)
@@ -220,6 +221,9 @@ export default function Backtest() {
           <input type="number" className="h-8 w-28 rounded border border-input bg-background px-2 text-xs" value={btCapital} onChange={e => setBtCapital(Number(e.target.value))} placeholder="Capital" />
           <Button variant="outline" size="sm" onClick={handleRun} disabled={loading || !runStrategyId}>
             {loading ? 'Running...' : 'Run Backtest'}
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => runStrategyId && navigate(`/optimizer?strategyId=${runStrategyId}`)} disabled={!runStrategyId}>
+            Optimize
           </Button>
           <Button variant="outline" size="sm" onClick={exportCsv} disabled={tradeLog.length === 0}>Export CSV</Button>
         </div>
