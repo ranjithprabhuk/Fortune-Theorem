@@ -75,7 +75,8 @@ async function fetchChunk(params: FyersFetchParams): Promise<Candle[]> {
   const fromEpoch = Math.floor(from.getTime() / 1000)
   const toEpoch = Math.floor(to.getTime() / 1000)
 
-  const url = `${BASE_URL}?symbol=${encodeURIComponent(fyersSymbol)}&resolution=${resolution}&from=${fromEpoch}&to=${toEpoch}&token_id=${encodeURIComponent(token)}&contFlag=1&currencyCode=INR`
+  const dataReq = Math.floor(Date.now() / 1000)
+  const url = `${BASE_URL}?symbol=${encodeURIComponent(fyersSymbol)}&resolution=${resolution}&from=${fromEpoch}&to=${toEpoch}&token_id=${encodeURIComponent(token)}&dataReq=${dataReq}&contFlag=1&currencyCode=INR`
 
   const res = await fetch(url, {
     headers: { authorization: token, ...FYERS_HEADERS },
