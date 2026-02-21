@@ -1,7 +1,8 @@
-import { useEffect, useRef, useCallback } from 'react'
+import { useEffect, useRef, useState, useCallback } from 'react'
 import {
   createChart,
   type IChartApi,
+  type ISeriesApi,
   type CandlestickData,
   type LineData,
   type HistogramData,
@@ -56,8 +57,36 @@ interface AdvancedChartProps {
   subCharts: SubChartPane[]
 }
 
+interface TooltipData {
+  time: string
+  open: number
+  high: number
+  low: number
+  close: number
+  volume: number
+  change: number
+  changePercent: number
+}
+
 function toTimestamp(t: string | number): UTCTimestamp {
   return (typeof t === 'string' ? Math.floor(new Date(t).getTime() / 1000) : t) as UTCTimestamp
+}
+
+function formatIndianNumber(n: number): string {
+  if (n >= 1_00_00_000) return (n / 1_00_00_000).toFixed(2) + 'Cr'
+  if (n >= 1_00_000) return (n / 1_00_000).toFixed(2) + 'L'
+  if (n >= 1_000) return (n / 1_000).toFixed(2) + 'K'
+  return n.toLocaleString('en-IN')
+}
+
+function formatTime(isoOrEpoch: string | number): string {
+  const d = typeof isoOrEpoch === 'number'
+    ? new Date(isoOrEpoch * 1000)
+    : new Date(isoOrEpoch)
+  return d.toLocaleString('en-IN', {
+    day: '2-digit', month: 'short', year: 'numeric',
+    hour: '2-digit', minute: '2-digit', hour12: false,
+  })
 }
 
 const CHART_THEME = {
@@ -100,6 +129,8 @@ export default function AdvancedChart({ data, chartType, showVolume, overlays, s
   const mainChartRef = useRef<IChartApi | null>(null)
   const subChartsRef = useRef<Map<string, IChartApi>>(new Map())
   const resizeObserverRef = useRef<ResizeObserver | null>(null)
+  const [tooltip, setTooltip] = useState<TooltipData | null>(null)
+  const dataMapRef = useRef<Map<number, CandleData>>(new Map())
 
   const subRefCallback = useCallback((id: string) => (el: HTMLDivElement | null) => {
     if (el) subContainerRefs.current.set(id, el)
@@ -118,7 +149,15 @@ export default function AdvancedChart({ data, chartType, showVolume, overlays, s
     const chart = createChart(container, createChartOptions(width, height))
     mainChartRef.current = chart
 
+    // Build time→data lookup for tooltip
+    const dataMap = new Map<number, CandleData>()
+    for (const d of data) {
+      dataMap.set(toTimestamp(d.time), d)
+    }
+    dataMapRef.current = dataMap
+
     // Main price series
+    let mainSeries: ISeriesApi<'Candlestick'> | ISeriesApi<'Line'> | ISeriesApi<'Area'> | null = null
     if (chartType === 'candlestick') {
       const series = chart.addCandlestickSeries({
         upColor: '#22c55e',
@@ -135,6 +174,7 @@ export default function AdvancedChart({ data, chartType, showVolume, overlays, s
         close: d.close,
       }))
       series.setData(candleData)
+      mainSeries = series
     } else if (chartType === 'line') {
       const series = chart.addLineSeries({ color: '#3b82f6', lineWidth: 2 })
       const lineData: LineData[] = data.map(d => ({
@@ -142,6 +182,7 @@ export default function AdvancedChart({ data, chartType, showVolume, overlays, s
         value: d.close,
       }))
       series.setData(lineData)
+      mainSeries = series
     } else {
       const series = chart.addAreaSeries({
         topColor: 'rgba(59, 130, 246, 0.4)',
@@ -154,6 +195,7 @@ export default function AdvancedChart({ data, chartType, showVolume, overlays, s
         value: d.close,
       }))
       series.setData(lineData)
+      mainSeries = series
     }
 
     // Volume histogram
@@ -193,6 +235,34 @@ export default function AdvancedChart({ data, chartType, showVolume, overlays, s
       }
     }
 
+    // Crosshair tooltip
+    if (mainSeries) {
+      chart.subscribeCrosshairMove(param => {
+        if (!param.time || !param.seriesData.size) {
+          setTooltip(null)
+          return
+        }
+        const ts = param.time as number
+        const d = dataMapRef.current.get(ts)
+        if (!d) {
+          setTooltip(null)
+          return
+        }
+        const change = d.close - d.open
+        const changePercent = d.open !== 0 ? (change / d.open) * 100 : 0
+        setTooltip({
+          time: typeof d.time === 'string' ? d.time : new Date(ts * 1000).toISOString(),
+          open: d.open,
+          high: d.high,
+          low: d.low,
+          close: d.close,
+          volume: d.volume ?? 0,
+          change,
+          changePercent,
+        })
+      })
+    }
+
     chart.timeScale().fitContent()
 
     // Resize handling
@@ -209,6 +279,7 @@ export default function AdvancedChart({ data, chartType, showVolume, overlays, s
       observer.disconnect()
       chart.remove()
       mainChartRef.current = null
+      setTooltip(null)
     }
   }, [data, chartType, showVolume, overlays])
 
@@ -319,7 +390,23 @@ export default function AdvancedChart({ data, chartType, showVolume, overlays, s
 
   return (
     <div className="flex flex-col w-full h-full">
-      <div ref={mainContainerRef} className="flex-1 min-h-0" />
+      <div className="relative flex-1 min-h-0">
+        <div ref={mainContainerRef} className="w-full h-full" />
+        {/* OHLCV Legend Overlay */}
+        {tooltip && (
+          <div className="absolute top-1 left-1 z-10 flex items-center gap-3 px-2 py-1 rounded bg-background/80 backdrop-blur-sm text-[11px] font-mono pointer-events-none">
+            <span className="text-muted-foreground">{formatTime(tooltip.time)}</span>
+            <span><span className="text-muted-foreground">O</span> {tooltip.open.toFixed(2)}</span>
+            <span><span className="text-muted-foreground">H</span> {tooltip.high.toFixed(2)}</span>
+            <span><span className="text-muted-foreground">L</span> {tooltip.low.toFixed(2)}</span>
+            <span><span className="text-muted-foreground">C</span> {tooltip.close.toFixed(2)}</span>
+            <span className={tooltip.change >= 0 ? 'text-green-500' : 'text-red-500'}>
+              {tooltip.change >= 0 ? '+' : ''}{tooltip.change.toFixed(2)} ({tooltip.changePercent.toFixed(2)}%)
+            </span>
+            <span><span className="text-muted-foreground">Vol</span> {formatIndianNumber(tooltip.volume)}</span>
+          </div>
+        )}
+      </div>
       {subCharts.map(pane => (
         <div
           key={pane.id}
