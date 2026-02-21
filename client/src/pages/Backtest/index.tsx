@@ -44,7 +44,7 @@ export default function Backtest() {
   const [chartTab, setChartTab] = useState<ChartTab>('equity')
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [runStrategyId, setRunStrategyId] = useState<number | null>(null)
-  const [btStartDate, setBtStartDate] = useState('2026-01-01')
+  const [btStartDate, setBtStartDate] = useState('2025-07-01')
   const [btEndDate, setBtEndDate] = useState('2026-02-16')
   const [btCapital, setBtCapital] = useState(1000000)
   const [btInterval, setBtInterval] = useState('1m')
