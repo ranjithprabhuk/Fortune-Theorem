@@ -6,7 +6,7 @@ import { eq } from 'drizzle-orm'
 import { runMigrations } from '../db/run-migrations'
 
 // Keys that should never be sent to the frontend
-const SENSITIVE_KEYS = ['zerodha.password', 'zerodha.totp_secret', 'flattrade.api_secret', 'fyers.token']
+const SENSITIVE_KEYS = ['zerodha.password', 'zerodha.totp_secret', 'flattrade.api_secret', 'fyers.token', 'fyers.app_id']
 
 export const settingsRoutes = new Elysia({ prefix: '/api/settings' })
   .get('/', async () => {

@@ -129,13 +129,21 @@ export const marketDataRoutes = new Elysia({ prefix: '/api/market-data' })
       return { success: false, error: { code: 'NO_FYERS_SYMBOL', message: `No Fyers symbol mapped for ${inst.tradingsymbol}. Run instrument sync first.` } }
     }
 
-    // Get Fyers token from settings
-    const [tokenRow] = await db.select().from(settings).where(eq(settings.key, 'fyers.token'))
-    const fyersToken = tokenRow?.value as string | undefined
+    // Get Fyers credentials from settings
+    const fyersRows = await db.select().from(settings).where(
+      or(eq(settings.key, 'fyers.token'), eq(settings.key, 'fyers.app_id'))
+    )
+    const fyersAppId = (fyersRows.find(r => r.key === 'fyers.app_id')?.value as string | undefined)?.trim()
+    const fyersAccessToken = (fyersRows.find(r => r.key === 'fyers.token')?.value as string | undefined)?.trim()
 
-    if (!fyersToken) {
+    if (!fyersAccessToken) {
       return { success: false, error: { code: 'NO_TOKEN', message: 'Fyers token not configured. Add it in Settings.' } }
     }
+    if (!fyersAppId) {
+      return { success: false, error: { code: 'NO_TOKEN', message: 'Fyers App ID not configured. Add it in Settings.' } }
+    }
+
+    const fyersToken = `${fyersAppId}:${fyersAccessToken}`
 
     try {
       const fetchedCandles = await fetchFyersHistorical({

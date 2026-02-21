@@ -71,27 +71,40 @@ async function fetchChunk(params: FyersFetchParams): Promise<Candle[]> {
   const url = `${BASE_URL}?symbol=${encodeURIComponent(fyersSymbol)}&resolution=${resolution}&date_format=1&from=${fromEpoch}&to=${toEpoch}&contFlag=1`
 
   const res = await fetch(url, {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `${token}` },
   })
 
+  const body = await res.text()
+
   if (res.status === 401 || res.status === 403) {
+    log.error(`[Fyers] Auth failed (${res.status}): ${body.slice(0, 300)}`)
     throw new Error('FYERS_AUTH_EXPIRED')
   }
 
   if (!res.ok) {
-    const body = await res.text().catch(() => '')
     log.error(`[Fyers] ${res.status} — ${body.slice(0, 300)}`)
     throw new Error(`Fyers data fetch failed (${res.status})`)
   }
 
-  const data = await res.json() as {
+  let data: {
     s: string
     candles?: Array<[number, number, number, number, number, number]>
     code?: number
     message?: string
   }
 
+  try {
+    data = JSON.parse(body)
+  } catch {
+    log.error(`[Fyers] Invalid JSON response: ${body.slice(0, 300)}`)
+    throw new Error('Fyers returned invalid JSON')
+  }
+
   if (data.s !== 'ok' || !data.candles) {
+    if (data.code === -16 || data.code === -17 || data.message?.toLowerCase().includes('token')) {
+      log.error(`[Fyers] Token error: ${data.message}`)
+      throw new Error('FYERS_AUTH_EXPIRED')
+    }
     if (data.message) {
       log.error(`[Fyers] API error: ${data.message}`)
       throw new Error(`Fyers: ${data.message}`)
