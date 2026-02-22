@@ -3,6 +3,7 @@ import { db } from '../db/client'
 import { aiConversations } from '../db/schema'
 import { eq, desc } from 'drizzle-orm'
 import { log } from '../utils/logger'
+import { callClaude } from '../engine/ai/claude-client'
 
 export const aiRoutes = new Elysia({ prefix: '/api/ai' })
 
@@ -135,54 +136,6 @@ Rules:
 - Add ctx.log() calls for important signals
 - Keep code clean, well-commented, and production-ready
 - Only return the JavaScript code, no markdown fences`
-
-
-async function callClaude(systemPrompt: string, userPrompt: string): Promise<string> {
-  const cliPath = process.env.CLAUDE_CLI_PATH || `${process.env.HOME}/.local/bin/claude`
-
-  // Verify the binary exists before spawning
-  const file = Bun.file(cliPath)
-  if (!(await file.exists())) {
-    log.error(`[AI] Claude CLI not found at: ${cliPath}`)
-    throw new Error(`Claude CLI not found at "${cliPath}". Set CLAUDE_CLI_PATH in .env to the correct path.`)
-  }
-
-  log.info(`[AI] Spawning Claude CLI: ${cliPath}`)
-
-  // Strip CLAUDECODE env vars to avoid "nested session" error when running inside Claude Code
-  const cleanEnv: Record<string, string | undefined> = { ...process.env, TERM: 'dumb' }
-  for (const key of Object.keys(cleanEnv)) {
-    if (key.startsWith('CLAUDECODE')) delete cleanEnv[key]
-  }
-
-  const proc = Bun.spawn([cliPath, '--print', '--system-prompt', systemPrompt], {
-    stdout: 'pipe',
-    stderr: 'pipe',
-    stdin: new Blob([userPrompt]),
-    env: cleanEnv,
-  })
-
-  const [stdout, stderr] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
-  ])
-
-  const exitCode = await proc.exited
-
-  if (exitCode !== 0) {
-    const errDetail = stderr.trim() || stdout.trim()
-    log.error(`[AI] Claude CLI exited with ${exitCode}: ${errDetail.slice(0, 500)}`)
-    throw new Error(`Claude CLI failed (exit ${exitCode}): ${errDetail.slice(0, 200)}`)
-  }
-
-  // Strip markdown code fences if present
-  let code = stdout.trim()
-  if (code.startsWith('```')) {
-    code = code.replace(/^```(?:javascript|js)?\n?/, '').replace(/\n?```$/, '')
-  }
-
-  return code
-}
 
 
 function generateAIResponse(userMessage: string): string {

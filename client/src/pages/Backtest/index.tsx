@@ -7,6 +7,7 @@ import { formatINR, pnlColor, formatPct } from '@/lib/format'
 import { useBacktestStore } from '@/stores/backtestStore'
 import { useStrategyStore } from '@/stores/strategyStore'
 import EquityCurveChart from '@/components/charts/EquityCurveChart'
+import BacktestAnalysisPanel from '@/components/analysis/BacktestAnalysisPanel'
 import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
   BarChart, Bar, Cell,
@@ -406,6 +407,9 @@ export default function Backtest() {
           })()}
         </CardContent>
       </Card>
+
+      {/* AI Analysis */}
+      <BacktestAnalysisPanel backtestId={selectedId} hasResults={!!hasResults} />
 
       {/* Trade Log */}
       <Card>

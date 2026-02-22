@@ -36,6 +36,7 @@ import { optimizerRoutes } from './routes/optimizer'
 import { mlRoutes } from './routes/ml'
 import { watchlistRoutes } from './routes/watchlists'
 import { aiRoutes } from './routes/ai'
+import { aiAnalysisRoutes } from './routes/ai-analysis'
 import { paperTradingRoutes } from './routes/paper-trading'
 import { liveTradingRoutes } from './routes/live-trading'
 import { brokerRoutes } from './routes/broker'
@@ -97,6 +98,7 @@ const app = new Elysia()
   .use(mlRoutes)
   .use(watchlistRoutes)
   .use(aiRoutes)
+  .use(aiAnalysisRoutes)
   .use(paperTradingRoutes)
   .use(liveTradingRoutes)
   .use(brokerRoutes)

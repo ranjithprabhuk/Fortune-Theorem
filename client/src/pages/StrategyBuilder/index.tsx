@@ -10,6 +10,7 @@ import { Separator } from '@/components/ui/separator'
 import { useStrategyStore, type StrategyRow } from '@/stores/strategyStore'
 import { api } from '@/services/api'
 import type { StrategyParameter } from '@shared/types'
+import StrategyRefinementPanel from '@/components/analysis/StrategyRefinementPanel'
 
 interface InstrumentOption {
   instrumentToken: number
@@ -613,6 +614,19 @@ export default function StrategyBuilder() {
             </div>
           )}
         </div>
+
+        {/* AI Refinement */}
+        {activeStrategyId && mode === 'code' && (
+          <div className="border-t border-border max-h-[40vh] overflow-y-auto">
+            <StrategyRefinementPanel
+              strategyId={activeStrategyId}
+              onApplyCode={(suggestedCode) => {
+                setCode(suggestedCode)
+                setDirty(true)
+              }}
+            />
+          </div>
+        )}
 
         {/* Bottom: Validation & Actions */}
         <div className="h-12 border-t border-border flex items-center gap-3 px-4">
