@@ -19,6 +19,11 @@ import json
 import numpy as np
 import joblib
 
+try:
+    import xgboost  # noqa: F401 — needed for joblib to deserialize XGBoost models
+except Exception:
+    pass
+
 
 def main():
     raw = sys.stdin.read()

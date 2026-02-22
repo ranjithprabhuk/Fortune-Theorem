@@ -41,7 +41,7 @@ from sklearn.preprocessing import label_binarize
 try:
     import xgboost as xgb
     HAS_XGB = True
-except ImportError:
+except Exception:
     HAS_XGB = False
 
 
@@ -172,32 +172,33 @@ def train_walk_forward(X, y, timestamps, config):
 def _create_model(model_type, classes):
     """Create ML model instance."""
     n_classes = len(classes)
-    if model_type == "xgboost" and HAS_XGB:
-        return xgb.XGBClassifier(
-            n_estimators=200,
-            max_depth=6,
-            learning_rate=0.05,
-            subsample=0.8,
-            colsample_bytree=0.8,
-            min_child_weight=5,
-            reg_alpha=0.1,
-            reg_lambda=1.0,
-            objective="multi:softprob" if n_classes > 2 else "binary:logistic",
-            eval_metric="mlogloss" if n_classes > 2 else "logloss",
-            use_label_encoder=False,
-            verbosity=0,
-            n_jobs=-1,
-        )
-    else:
-        return RandomForestClassifier(
-            n_estimators=200,
-            max_depth=10,
-            min_samples_split=10,
-            min_samples_leaf=5,
-            max_features="sqrt",
-            n_jobs=-1,
-            random_state=42,
-        )
+    if model_type == "xgboost":
+        if not HAS_XGB:
+            print("Warning: xgboost not available, falling back to random_forest", file=sys.stderr)
+        else:
+            return xgb.XGBClassifier(
+                n_estimators=200,
+                max_depth=6,
+                learning_rate=0.05,
+                subsample=0.8,
+                colsample_bytree=0.8,
+                min_child_weight=5,
+                reg_alpha=0.1,
+                reg_lambda=1.0,
+                objective="multi:softprob" if n_classes > 2 else "binary:logistic",
+                eval_metric="mlogloss" if n_classes > 2 else "logloss",
+                verbosity=0,
+                n_jobs=-1,
+            )
+    return RandomForestClassifier(
+        n_estimators=200,
+        max_depth=10,
+        min_samples_split=10,
+        min_samples_leaf=5,
+        max_features="sqrt",
+        n_jobs=-1,
+        random_state=42,
+    )
 
 
 def _get_feature_importance(model):
