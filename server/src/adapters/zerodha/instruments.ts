@@ -95,7 +95,8 @@ function parseCSVLine(line: string): RawCSVRow | null {
 
   const row: Record<string, string> = {}
   for (let j = 0; j < CSV_COLUMNS.length; j++) {
-    row[CSV_COLUMNS[j]] = parts[j]?.trim() ?? ''
+    // Strip surrounding double quotes from CSV fields (e.g. "NIFTY" → NIFTY)
+    row[CSV_COLUMNS[j]] = (parts[j]?.trim() ?? '').replace(/^"|"$/g, '')
   }
   return row as unknown as RawCSVRow
 }

@@ -28,32 +28,39 @@ const NSE_TO_NFO: Record<string, string> = {
  * - "RELIANCE INDUSTRIES" → "RELIANCE" (first-word fallback)
  */
 async function resolveNfoName(underlying: string): Promise<string> {
+  // Helper: try matching name in NFO options (handles both clean and quoted DB values)
+  async function findNfoOption(name: string): Promise<string | null> {
+    // Try exact match first, then quoted variant (DB may have "NIFTY" stored as '"NIFTY"')
+    for (const candidate of [name, `"${name}"`]) {
+      const rows = await db.select({ name: instruments.name })
+        .from(instruments)
+        .where(and(
+          eq(instruments.isActive, true),
+          inArray(instruments.instrumentType, ['CE', 'PE'] as any[]),
+          eq(instruments.name, candidate),
+        ))
+        .limit(1)
+      if (rows.length > 0 && rows[0].name) return rows[0].name
+    }
+    return null
+  }
+
   // 1. Direct match — check if this name exists in NFO options
-  const direct = await db.select({ name: instruments.name })
-    .from(instruments)
-    .where(and(
-      eq(instruments.isActive, true),
-      inArray(instruments.instrumentType, ['CE', 'PE'] as any[]),
-      eq(instruments.name, underlying),
-    ))
-    .limit(1)
-  if (direct.length > 0 && direct[0].name) return direct[0].name
+  const direct = await findNfoOption(underlying)
+  if (direct) return direct
 
   // 2. Well-known index mapping (NSE tradingsymbol → NFO name)
-  if (NSE_TO_NFO[underlying]) return NSE_TO_NFO[underlying]
+  const mapped = NSE_TO_NFO[underlying]
+  if (mapped) {
+    const found = await findNfoOption(mapped)
+    if (found) return found
+  }
 
   // 3. First-word fallback (e.g. "RELIANCE INDUSTRIES" → "RELIANCE")
   const firstWord = underlying.split(' ')[0]
   if (firstWord !== underlying) {
-    const fallback = await db.select({ name: instruments.name })
-      .from(instruments)
-      .where(and(
-        eq(instruments.isActive, true),
-        inArray(instruments.instrumentType, ['CE', 'PE'] as any[]),
-        eq(instruments.name, firstWord),
-      ))
-      .limit(1)
-    if (fallback.length > 0 && fallback[0].name) return fallback[0].name
+    const found = await findNfoOption(firstWord)
+    if (found) return found
   }
 
   // 4. Give up — return as-is
