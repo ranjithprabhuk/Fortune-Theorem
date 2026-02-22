@@ -11,6 +11,55 @@ import { zerodhaAdapter } from '../startup'
 import { log } from '../utils/logger'
 import type { Exchange } from '@shared/types'
 
+// Well-known NSE tradingsymbol → NFO option underlying name map (indices only)
+const NSE_TO_NFO: Record<string, string> = {
+  'NIFTY 50': 'NIFTY',
+  'NIFTY BANK': 'BANKNIFTY',
+  'NIFTY FIN SERVICE': 'FINNIFTY',
+  'NIFTY MID SELECT': 'MIDCPNIFTY',
+}
+
+/**
+ * Resolve an underlying identifier (NSE tradingsymbol, NSE name, or NFO name)
+ * to the NFO option `name` used in the instruments table.
+ * - "NIFTY" → "NIFTY" (direct match)
+ * - "NIFTY 50" → "NIFTY" (index map)
+ * - "RELIANCE" → "RELIANCE" (direct match for stocks)
+ * - "RELIANCE INDUSTRIES" → "RELIANCE" (first-word fallback)
+ */
+async function resolveNfoName(underlying: string): Promise<string> {
+  // 1. Direct match — check if this name exists in NFO options
+  const direct = await db.select({ name: instruments.name })
+    .from(instruments)
+    .where(and(
+      eq(instruments.isActive, true),
+      inArray(instruments.instrumentType, ['CE', 'PE'] as any[]),
+      eq(instruments.name, underlying),
+    ))
+    .limit(1)
+  if (direct.length > 0 && direct[0].name) return direct[0].name
+
+  // 2. Well-known index mapping (NSE tradingsymbol → NFO name)
+  if (NSE_TO_NFO[underlying]) return NSE_TO_NFO[underlying]
+
+  // 3. First-word fallback (e.g. "RELIANCE INDUSTRIES" → "RELIANCE")
+  const firstWord = underlying.split(' ')[0]
+  if (firstWord !== underlying) {
+    const fallback = await db.select({ name: instruments.name })
+      .from(instruments)
+      .where(and(
+        eq(instruments.isActive, true),
+        inArray(instruments.instrumentType, ['CE', 'PE'] as any[]),
+        eq(instruments.name, firstWord),
+      ))
+      .limit(1)
+    if (fallback.length > 0 && fallback[0].name) return fallback[0].name
+  }
+
+  // 4. Give up — return as-is
+  return underlying
+}
+
 export const marketDataRoutes = new Elysia({ prefix: '/api/market-data' })
 
   // ─── Historical Candles ─────────────────────────────────────────
@@ -519,12 +568,17 @@ export const marketDataRoutes = new Elysia({ prefix: '/api/market-data' })
 
   // ─── Option Chain ───────────────────────────────────────────────
 
+  // Well-known NSE index tradingsymbol → NFO option underlying name mapping
+  // NSE indices have different tradingsymbols than their NFO option names
+  // e.g. NSE "NIFTY 50" → NFO options use name "NIFTY"
+
   .get('/expiries', async ({ query }) => {
     const { underlying } = query as { underlying?: string }
     if (!underlying) {
       return { success: false, error: { code: 'MISSING_PARAM', message: 'underlying is required' } }
     }
 
+    const nfoName = await resolveNfoName(underlying)
     const today = new Date().toISOString().split('T')[0]
 
     const rows = await db.selectDistinct({ expiry: instruments.expiry })
@@ -532,7 +586,7 @@ export const marketDataRoutes = new Elysia({ prefix: '/api/market-data' })
       .where(and(
         eq(instruments.isActive, true),
         eq(instruments.segment, 'options' as any),
-        eq(instruments.name, underlying),
+        eq(instruments.name, nfoName),
         isNotNull(instruments.expiry),
         gte(instruments.expiry, today),
       ))
@@ -549,6 +603,8 @@ export const marketDataRoutes = new Elysia({ prefix: '/api/market-data' })
       return { success: false, error: { code: 'MISSING_PARAM', message: 'underlying and expiry are required' } }
     }
 
+    const nfoName = await resolveNfoName(underlying)
+
     const rows = await db.select({
       instrumentToken: instruments.instrumentToken,
       tradingsymbol: instruments.tradingsymbol,
@@ -561,7 +617,7 @@ export const marketDataRoutes = new Elysia({ prefix: '/api/market-data' })
       .from(instruments)
       .where(and(
         eq(instruments.isActive, true),
-        eq(instruments.name, underlying),
+        eq(instruments.name, nfoName),
         eq(instruments.expiry, expiry),
         inArray(instruments.instrumentType, ['CE', 'PE'] as any[]),
       ))

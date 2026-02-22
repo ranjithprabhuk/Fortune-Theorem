@@ -70,27 +70,28 @@ export default function OptionChain() {
 
   // ── Fetch expiries when underlying changes ──
   useEffect(() => {
-    if (!selectedUnderlying?.name) return
+    if (!selectedUnderlying) return
     setExpiries([])
     setSelectedExpiry(null)
     setChainData([])
-    api.get<string[]>(`/market-data/expiries?underlying=${encodeURIComponent(selectedUnderlying.name)}`).then(res => {
+    // Send tradingsymbol (e.g. "NIFTY 50") — backend resolves to NFO name ("NIFTY")
+    api.get<string[]>(`/market-data/expiries?underlying=${encodeURIComponent(selectedUnderlying.tradingsymbol)}`).then(res => {
       if (res.success && res.data && res.data.length > 0) {
         setExpiries(res.data)
         setSelectedExpiry(res.data[0])
       }
     })
-  }, [selectedUnderlying?.name])
+  }, [selectedUnderlying?.tradingsymbol])
 
   // ── Fetch option chain when expiry changes ──
   useEffect(() => {
-    if (!selectedUnderlying?.name || !selectedExpiry) return
+    if (!selectedUnderlying || !selectedExpiry) return
     setLoading(true)
-    api.get<OptionInstrument[]>(`/market-data/option-chain?underlying=${encodeURIComponent(selectedUnderlying.name)}&expiry=${selectedExpiry}`).then(res => {
+    api.get<OptionInstrument[]>(`/market-data/option-chain?underlying=${encodeURIComponent(selectedUnderlying.tradingsymbol)}&expiry=${selectedExpiry}`).then(res => {
       if (res.success && res.data) setChainData(res.data)
       setLoading(false)
     })
-  }, [selectedUnderlying?.name, selectedExpiry])
+  }, [selectedUnderlying?.tradingsymbol, selectedExpiry])
 
   // ── Subscribe to ticks ──
   useEffect(() => {
@@ -256,7 +257,7 @@ export default function OptionChain() {
 
         {selectedUnderlying && !loading && visibleStrikes.length === 0 && selectedExpiry && (
           <div className="py-8 text-center text-sm text-muted-foreground">
-            No options found for {selectedUnderlying.name} expiry {selectedExpiry}. Make sure instruments are synced.
+            No options found for {selectedUnderlying.tradingsymbol} expiry {selectedExpiry}. Make sure NFO instruments are synced.
           </div>
         )}
 
