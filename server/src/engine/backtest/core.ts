@@ -20,6 +20,12 @@ export interface CandleRow {
   oi: number | null
 }
 
+export interface MLSignalInput {
+  timestamp: string
+  signal: string
+  probability: number
+}
+
 export interface CoreBacktestConfig {
   strategyCode: string
   params: Record<string, unknown>
@@ -31,6 +37,7 @@ export interface CoreBacktestConfig {
   initialCapital: number
   slippageBps: number
   commissionModel: CommissionModel
+  mlSignals?: MLSignalInput[]  // optional pre-computed ML signals
 }
 
 export interface TradeRecord {
@@ -83,6 +90,11 @@ export function runBacktestCore(config: CoreBacktestConfig): CoreBacktestResult 
     symbol,
     interval,
   })
+
+  // Load ML signals if provided
+  if (config.mlSignals && config.mlSignals.length > 0) {
+    runner.getContext()._loadMLSignals(config.mlSignals)
+  }
 
   // State
   let equity = initialCapital

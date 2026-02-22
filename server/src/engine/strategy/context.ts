@@ -44,6 +44,9 @@ export class StrategyContext {
   // Position tracking
   private _position: PositionState = { side: 'FLAT', quantity: 0, averagePrice: 0, unrealizedPnl: 0 }
 
+  // ML signals (pre-loaded, keyed by timestamp)
+  private _mlSignals: Map<string, { signal: string; probability: number }> = new Map()
+
   // Current tick state
   private _ltp: number = 0
   private _currentTimestamp: string = ''
@@ -109,6 +112,20 @@ export class StrategyContext {
   crossunder(a: number[], b: number[]): boolean { return indicators.crossunder(a, b) }
   highest(period: number): number[] { return indicators.highest(this._closes, period) }
   lowest(period: number): number[] { return indicators.lowest(this._closes, period) }
+
+  // ─── ML Signal Access ──────────────────────────────────────────
+
+  /**
+   * Get ML model prediction for the current bar.
+   * Returns { signal: 'BUY'|'SELL'|'NEUTRAL', probability: 0.72 } or null if no signal.
+   */
+  mlSignal(): { signal: string; probability: number } | null {
+    if (this._mlSignals.size === 0) return null
+    // Look up by current timestamp (try exact match, then strip milliseconds)
+    const ts = this._currentTimestamp
+    const entry = this._mlSignals.get(ts) || this._mlSignals.get(ts.replace(/\.\d+Z$/, 'Z'))
+    return entry ?? null
+  }
 
   // ─── Order Methods ────────────────────────────────────────────
 
@@ -226,5 +243,13 @@ export class StrategyContext {
   /** @internal Reset position (for backtest) */
   _resetPosition(): void {
     this._position = { side: 'FLAT', quantity: 0, averagePrice: 0, unrealizedPnl: 0 }
+  }
+
+  /** @internal Load pre-computed ML signals into the context */
+  _loadMLSignals(signals: Array<{ timestamp: string; signal: string; probability: number }>): void {
+    this._mlSignals.clear()
+    for (const s of signals) {
+      this._mlSignals.set(s.timestamp, { signal: s.signal, probability: s.probability })
+    }
   }
 }
