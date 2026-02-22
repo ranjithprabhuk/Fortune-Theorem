@@ -26,8 +26,8 @@ interface TradeData {
   quantity: number
   entryPrice: string | number
   exitPrice: string | number | null
-  entryTime: string
-  exitTime: string | null
+  entryTime: string | Date
+  exitTime: string | Date | null
   pnl: string | number | null
   fees: string | number
   exitReason: string | null
@@ -227,7 +227,8 @@ function formatNum(n: number): string {
   return n.toLocaleString('en-IN', { maximumFractionDigits: 0 })
 }
 
-function fmtTime(t: string | null): string {
+function fmtTime(t: string | Date | null | undefined): string {
   if (!t) return '-'
-  return t.replace('T', ' ').slice(0, 16)
+  const s = t instanceof Date ? t.toISOString() : String(t)
+  return s.replace('T', ' ').slice(0, 16)
 }
