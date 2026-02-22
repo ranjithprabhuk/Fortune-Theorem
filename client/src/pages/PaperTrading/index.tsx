@@ -79,6 +79,8 @@ export default function PaperTrading() {
       pnlPct: avgPrice ? ((ltp - avgPrice) / avgPrice) * 100 * side : 0,
       dayChange: liveTick?.change ?? 0,
       id: pos.id,
+      target: pos.targetPrice ? parseFloat(pos.targetPrice) : null,
+      stoploss: pos.stoplossPrice ? parseFloat(pos.stoplossPrice) : null,
     }
   })
 
@@ -144,7 +146,9 @@ export default function PaperTrading() {
                 <table className="w-full text-sm">
                   <thead><tr className="border-b border-border text-xs text-muted-foreground">
                     <th className="text-left py-2 px-2">Symbol</th><th className="text-left py-2 px-2">Exchange</th><th className="text-right py-2 px-2">Qty</th>
-                    <th className="text-right py-2 px-2">Avg Price</th><th className="text-right py-2 px-2">LTP</th><th className="text-right py-2 px-2">P&L</th>
+                    <th className="text-right py-2 px-2">Avg Price</th><th className="text-right py-2 px-2">LTP</th>
+                    <th className="text-right py-2 px-2">Target</th><th className="text-right py-2 px-2">SL</th>
+                    <th className="text-right py-2 px-2">P&L</th>
                     <th className="text-right py-2 px-2">P&L %</th><th className="text-center py-2 px-2">Action</th>
                   </tr></thead>
                   <tbody>{positionsList.map(pos => (
@@ -154,6 +158,8 @@ export default function PaperTrading() {
                       <td className={`py-2 px-2 text-xs text-right ${pos.qty > 0 ? 'text-green-500' : 'text-red-500'}`}>{pos.qty}</td>
                       <td className="py-2 px-2 text-xs text-right">₹{formatINR(pos.avgPrice)}</td>
                       <td className="py-2 px-2 text-xs text-right">₹{formatINR(pos.ltp)}</td>
+                      <td className="py-2 px-2 text-xs text-right text-green-500">{pos.target ? `₹${formatINR(pos.target)}` : '-'}</td>
+                      <td className="py-2 px-2 text-xs text-right text-red-500">{pos.stoploss ? `₹${formatINR(pos.stoploss)}` : '-'}</td>
                       <td className={`py-2 px-2 text-xs text-right font-medium ${pnlColor(pos.pnl)}`}>{pos.pnl > 0 ? '+' : ''}₹{formatINR(pos.pnl)}</td>
                       <td className={`py-2 px-2 text-xs text-right ${pnlColor(pos.pnlPct)}`}>{formatPct(pos.pnlPct)}</td>
                       <td className="py-2 px-2 text-center">

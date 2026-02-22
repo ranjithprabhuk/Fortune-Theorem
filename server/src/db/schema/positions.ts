@@ -15,6 +15,8 @@ export const positions = pgTable('positions', {
   productType: productTypeEnum('product_type').notNull(),
   currentPrice: numeric('current_price', { precision: 12, scale: 2 }),
   unrealizedPnl: numeric('unrealized_pnl', { precision: 12, scale: 2 }),
+  targetPrice: numeric('target_price', { precision: 12, scale: 2 }),
+  stoplossPrice: numeric('stoploss_price', { precision: 12, scale: 2 }),
   openedAt: timestamp('opened_at', { withTimezone: true }).defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
 }, (table) => ({

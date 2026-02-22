@@ -82,6 +82,8 @@ export interface Position {
   productType: ProductType
   currentPrice: number | null
   unrealizedPnl: number | null
+  targetPrice: number | null
+  stoplossPrice: number | null
 }
 
 /** Portfolio snapshot for equity curves */

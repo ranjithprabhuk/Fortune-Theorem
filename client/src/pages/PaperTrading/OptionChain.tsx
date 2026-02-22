@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { useTickStore } from '@/stores/tickStore'
+import { useTradeStore } from '@/stores/tradeStore'
 import { api } from '@/services/api'
 
 interface OptionInstrument {
@@ -28,6 +29,21 @@ interface StrikeRow {
   put: OptionInstrument | null
 }
 
+type UIOrderType = 'MKT' | 'LMT' | 'SL-LMT' | 'SL-MKT'
+type UIProduct = 'NRML' | 'MIS' | 'CNC' | 'BO' | 'CO'
+
+const ORDER_TYPE_MAP: Record<UIOrderType, string> = {
+  MKT: 'MARKET', LMT: 'LIMIT', 'SL-LMT': 'SL-LIMIT', 'SL-MKT': 'SL-MARKET',
+}
+
+const PRODUCT_LABELS: { value: UIProduct; label: string }[] = [
+  { value: 'NRML', label: 'NRML (M)' },
+  { value: 'MIS', label: 'MIS (I)' },
+  { value: 'CNC', label: 'CNC (C)' },
+  { value: 'BO', label: 'BO (B)' },
+  { value: 'CO', label: 'CO (H)' },
+]
+
 const STRIKES_ABOVE_BELOW = 5
 
 export default function OptionChain() {
@@ -45,9 +61,20 @@ export default function OptionChain() {
   const [loading, setLoading] = useState(false)
   const [placingOrder, setPlacingOrder] = useState<string | null>(null)
 
+  // Order settings
+  const [qty, setQty] = useState(0)
+  const [lotSize, setLotSize] = useState(1)
+  const [profitPts, setProfitPts] = useState(0)
+  const [slPts, setSlPts] = useState(0)
+  const [product, setProduct] = useState<UIProduct>('NRML')
+  const [orderType, setOrderType] = useState<UIOrderType>('MKT')
+
   // Ticks
   const { ticks, subscribe, unsubscribe } = useTickStore()
   const prevTokensRef = useRef<number[]>([])
+
+  // Trade store for refreshing positions after orders
+  const { fetchPositions, fetchOrders, positions } = useTradeStore()
 
   // ── Underlying search with debounce ──
   useEffect(() => {
@@ -74,7 +101,6 @@ export default function OptionChain() {
     setExpiries([])
     setSelectedExpiry(null)
     setChainData([])
-    // Send tradingsymbol (e.g. "NIFTY 50") — backend resolves to NFO name ("NIFTY")
     api.get<string[]>(`/market-data/expiries?underlying=${encodeURIComponent(selectedUnderlying.tradingsymbol)}`).then(res => {
       if (res.success && res.data && res.data.length > 0) {
         setExpiries(res.data)
@@ -88,7 +114,15 @@ export default function OptionChain() {
     if (!selectedUnderlying || !selectedExpiry) return
     setLoading(true)
     api.get<OptionInstrument[]>(`/market-data/option-chain?underlying=${encodeURIComponent(selectedUnderlying.tradingsymbol)}&expiry=${selectedExpiry}`).then(res => {
-      if (res.success && res.data) setChainData(res.data)
+      if (res.success && res.data) {
+        setChainData(res.data)
+        // Set default lot size from first instrument
+        if (res.data.length > 0 && res.data[0].lotSize > 0) {
+          const ls = res.data[0].lotSize
+          setLotSize(ls)
+          if (qty === 0 || qty % ls !== 0) setQty(ls)
+        }
+      }
       setLoading(false)
     })
   }, [selectedUnderlying?.tradingsymbol, selectedExpiry])
@@ -99,14 +133,37 @@ export default function OptionChain() {
     if (selectedUnderlying) tokens.push(selectedUnderlying.instrumentToken)
     const unique = [...new Set(tokens)]
 
-    // Unsubscribe previous
     if (prevTokensRef.current.length > 0) unsubscribe(prevTokensRef.current)
-    // Subscribe new
     if (unique.length > 0) subscribe(unique, 'quote')
     prevTokensRef.current = unique
 
     return () => { if (unique.length > 0) unsubscribe(unique) }
   }, [chainData, selectedUnderlying?.instrumentToken])
+
+  // ── Auto-exit polling ──
+  useEffect(() => {
+    const paperPositions = positions.filter(p => p.mode === 'paper' && (p.targetPrice || p.stoplossPrice))
+    if (paperPositions.length === 0) return
+
+    const interval = setInterval(async () => {
+      const prices: Record<string, number> = {}
+      for (const pos of paperPositions) {
+        if (pos.instrumentToken) {
+          const ltp = ticks.get(pos.instrumentToken)?.ltp
+          if (ltp) prices[pos.tradingsymbol] = ltp
+        }
+      }
+      if (Object.keys(prices).length === 0) return
+
+      const res = await api.post<{ exits: { tradingsymbol: string; reason: string; pnl: number }[] }>('/paper/check-exits', { prices })
+      if (res.success && res.data && res.data.exits.length > 0) {
+        fetchPositions({ mode: 'paper' })
+        fetchOrders({ mode: 'paper' })
+      }
+    }, 2000)
+
+    return () => clearInterval(interval)
+  }, [positions, ticks])
 
   // ── Build strike rows ──
   const underlyingLtp = selectedUnderlying ? (ticks.get(selectedUnderlying.instrumentToken)?.ltp ?? 0) : 0
@@ -123,7 +180,6 @@ export default function OptionChain() {
     const all = Array.from(map.values()).sort((a, b) => a.strike - b.strike)
     if (all.length === 0) return { visibleStrikes: [], atmStrike: 0 }
 
-    // Find ATM
     const refPrice = underlyingLtp > 0 ? underlyingLtp : all[Math.floor(all.length / 2)].strike
     let atmIdx = 0
     let minDist = Infinity
@@ -153,15 +209,32 @@ export default function OptionChain() {
     const key = `${opt.instrumentToken}-${side}`
     setPlacingOrder(key)
     try {
+      let targetPrice: number | undefined
+      let stoplossPrice: number | undefined
+
+      if (profitPts > 0) {
+        targetPrice = side === 'BUY' ? ltp + profitPts : ltp - profitPts
+      }
+      if (slPts > 0) {
+        stoplossPrice = side === 'BUY' ? ltp - slPts : ltp + slPts
+      }
+
       await api.post('/paper/order', {
         exchange: 'NFO',
         tradingsymbol: opt.tradingsymbol,
         side,
-        quantity: opt.lotSize,
-        orderType: 'MARKET',
-        product: 'NRML',
+        quantity: qty || opt.lotSize,
+        orderType: ORDER_TYPE_MAP[orderType],
+        product,
+        price: orderType !== 'MKT' ? ltp : undefined,
         ltp,
+        targetPrice,
+        stoplossPrice,
       })
+
+      // Refresh positions and orders
+      fetchPositions({ mode: 'paper' })
+      fetchOrders({ mode: 'paper' })
     } finally {
       setPlacingOrder(null)
     }
@@ -190,7 +263,7 @@ export default function OptionChain() {
   return (
     <Card>
       <CardHeader className="pb-2">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 flex-wrap">
           <CardTitle className="text-base">Option Chain</CardTitle>
 
           {/* Underlying search */}
@@ -243,6 +316,73 @@ export default function OptionChain() {
             </div>
           )}
         </div>
+
+        {/* Order Settings Bar */}
+        {selectedUnderlying && chainData.length > 0 && (
+          <div className="flex items-center gap-3 mt-2 pt-2 border-t border-border/50 flex-wrap">
+            <div className="flex items-center gap-1">
+              <label className="text-[10px] text-muted-foreground">Qty</label>
+              <input
+                type="number"
+                className="h-7 w-16 rounded border border-input bg-background px-2 text-xs text-center"
+                value={qty}
+                min={lotSize}
+                step={lotSize}
+                onChange={e => setQty(Math.max(lotSize, parseInt(e.target.value) || lotSize))}
+              />
+            </div>
+            <div className="flex items-center gap-1">
+              <label className="text-[10px] text-muted-foreground">Profit Pts</label>
+              <input
+                type="number"
+                className="h-7 w-16 rounded border border-input bg-background px-2 text-xs text-center"
+                value={profitPts}
+                min={0}
+                step={0.5}
+                onChange={e => setProfitPts(Math.max(0, parseFloat(e.target.value) || 0))}
+              />
+            </div>
+            <div className="flex items-center gap-1">
+              <label className="text-[10px] text-muted-foreground">SL Pts</label>
+              <input
+                type="number"
+                className="h-7 w-16 rounded border border-input bg-background px-2 text-xs text-center"
+                value={slPts}
+                min={0}
+                step={0.5}
+                onChange={e => setSlPts(Math.max(0, parseFloat(e.target.value) || 0))}
+              />
+            </div>
+            <div className="flex items-center gap-1">
+              <label className="text-[10px] text-muted-foreground">Product</label>
+              <select
+                className="h-7 rounded border border-input bg-background px-1 text-xs"
+                value={product}
+                onChange={e => setProduct(e.target.value as UIProduct)}
+              >
+                {PRODUCT_LABELS.map(p => (
+                  <option key={p.value} value={p.value}>{p.label}</option>
+                ))}
+              </select>
+            </div>
+            <div className="flex items-center gap-1">
+              <label className="text-[10px] text-muted-foreground">Type</label>
+              <select
+                className="h-7 rounded border border-input bg-background px-1 text-xs"
+                value={orderType}
+                onChange={e => setOrderType(e.target.value as UIOrderType)}
+              >
+                <option value="MKT">MKT</option>
+                <option value="LMT">LMT</option>
+                <option value="SL-LMT">SL-LMT</option>
+                <option value="SL-MKT">SL-MKT</option>
+              </select>
+            </div>
+            {lotSize > 1 && (
+              <span className="text-[10px] text-muted-foreground ml-auto">Lot: {lotSize}</span>
+            )}
+          </div>
+        )}
       </CardHeader>
       <CardContent>
         {!selectedUnderlying && (
@@ -266,20 +406,22 @@ export default function OptionChain() {
             <table className="w-full text-xs">
               <thead>
                 <tr className="border-b border-border">
-                  <th className="text-center px-1 py-2 text-green-500 font-medium" colSpan={4}>CALLS</th>
+                  <th className="text-center px-1 py-2 text-green-500 font-medium" colSpan={5}>CALLS</th>
                   <th className="text-center px-2 py-2 font-bold">STRIKE</th>
-                  <th className="text-center px-1 py-2 text-red-500 font-medium" colSpan={4}>PUTS</th>
+                  <th className="text-center px-1 py-2 text-red-500 font-medium" colSpan={5}>PUTS</th>
                 </tr>
                 <tr className="border-b border-border text-muted-foreground">
-                  <th className="text-right px-1 py-1 w-16">P/D</th>
+                  <th className="text-left px-1 py-1">Name</th>
+                  <th className="text-right px-1 py-1 w-14">P/D</th>
                   <th className="text-right px-1 py-1 w-16">LTP</th>
-                  <th className="text-center px-1 py-1 w-14">Buy</th>
-                  <th className="text-center px-1 py-1 w-14">Sell</th>
+                  <th className="text-center px-1 py-1 w-10">Buy</th>
+                  <th className="text-center px-1 py-1 w-10">Sell</th>
                   <th className="text-center px-2 py-1 w-20"></th>
-                  <th className="text-center px-1 py-1 w-14">Buy</th>
-                  <th className="text-center px-1 py-1 w-14">Sell</th>
+                  <th className="text-center px-1 py-1 w-10">Buy</th>
+                  <th className="text-center px-1 py-1 w-10">Sell</th>
                   <th className="text-left px-1 py-1 w-16">LTP</th>
-                  <th className="text-left px-1 py-1 w-16">P/D</th>
+                  <th className="text-left px-1 py-1 w-14">P/D</th>
+                  <th className="text-right px-1 py-1">Name</th>
                 </tr>
               </thead>
               <tbody>
@@ -295,6 +437,10 @@ export default function OptionChain() {
                       key={row.strike}
                       className={`border-b border-border/50 ${isAtm ? 'bg-yellow-500/10 border-l-2 border-l-yellow-500' : ''}`}
                     >
+                      {/* CALL Name */}
+                      <td className="px-1 py-1.5 text-[10px] text-muted-foreground truncate max-w-[120px]">
+                        {row.call?.tradingsymbol ?? ''}
+                      </td>
                       {/* CALL P/D */}
                       <td className="text-right px-1 py-1.5">
                         {callPD != null && (
@@ -315,7 +461,7 @@ export default function OptionChain() {
                             disabled={placingOrder === `${row.call.instrumentToken}-BUY`}
                             onClick={() => placeOrder(row.call!, 'BUY')}
                           >
-                            B {callLtp > 0 ? callLtp.toFixed(0) : '-'}
+                            B
                           </button>
                         )}
                       </td>
@@ -327,7 +473,7 @@ export default function OptionChain() {
                             disabled={placingOrder === `${row.call.instrumentToken}-SELL`}
                             onClick={() => placeOrder(row.call!, 'SELL')}
                           >
-                            S {callLtp > 0 ? callLtp.toFixed(0) : '-'}
+                            S
                           </button>
                         )}
                       </td>
@@ -343,7 +489,7 @@ export default function OptionChain() {
                             disabled={placingOrder === `${row.put.instrumentToken}-BUY`}
                             onClick={() => placeOrder(row.put!, 'BUY')}
                           >
-                            B {putLtp > 0 ? putLtp.toFixed(0) : '-'}
+                            B
                           </button>
                         )}
                       </td>
@@ -355,7 +501,7 @@ export default function OptionChain() {
                             disabled={placingOrder === `${row.put.instrumentToken}-SELL`}
                             onClick={() => placeOrder(row.put!, 'SELL')}
                           >
-                            S {putLtp > 0 ? putLtp.toFixed(0) : '-'}
+                            S
                           </button>
                         )}
                       </td>
@@ -370,6 +516,10 @@ export default function OptionChain() {
                             {putPD >= 0 ? '+' : ''}{putPD.toFixed(1)}
                           </span>
                         )}
+                      </td>
+                      {/* PUT Name */}
+                      <td className="px-1 py-1.5 text-[10px] text-muted-foreground text-right truncate max-w-[120px]">
+                        {row.put?.tradingsymbol ?? ''}
                       </td>
                     </tr>
                   )

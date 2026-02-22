@@ -61,6 +61,8 @@ export const paperTradingRoutes = new Elysia({ prefix: '/api/paper' })
         validity: 'DAY',
         strategyId: body.strategyId,
         ltp: body.ltp,
+        targetPrice: body.targetPrice,
+        stoplossPrice: body.stoplossPrice,
       })
       return { success: true, data: result }
     } catch (e) {
@@ -77,6 +79,69 @@ export const paperTradingRoutes = new Elysia({ prefix: '/api/paper' })
       price: t.Optional(t.Number()),
       strategyId: t.Optional(t.Number()),
       ltp: t.Optional(t.Number()),
+      targetPrice: t.Optional(t.Number()),
+      stoplossPrice: t.Optional(t.Number()),
+    }),
+  })
+
+  // Check and auto-exit positions that hit target/stoploss
+  .post('/check-exits', async ({ body }) => {
+    const prices = body.prices as Record<string, number>
+    const exits: { tradingsymbol: string; reason: string; pnl: number }[] = []
+
+    // Get paper positions with target or stoploss set
+    const monitored = await db.select().from(positions).where(
+      eq(positions.mode, 'paper'),
+    )
+
+    for (const pos of monitored) {
+      const target = pos.targetPrice ? Number(pos.targetPrice) : null
+      const stoploss = pos.stoplossPrice ? Number(pos.stoplossPrice) : null
+      if (!target && !stoploss) continue
+
+      const ltp = prices[pos.tradingsymbol]
+      if (!ltp || ltp <= 0) continue
+
+      let exitReason: string | null = null
+
+      if (pos.side === 'BUY') {
+        if (target && ltp >= target) exitReason = 'target'
+        else if (stoploss && ltp <= stoploss) exitReason = 'stoploss'
+      } else {
+        // SELL position
+        if (target && ltp <= target) exitReason = 'target'
+        else if (stoploss && ltp >= stoploss) exitReason = 'stoploss'
+      }
+
+      if (exitReason) {
+        try {
+          const closeSide = pos.side === 'BUY' ? 'SELL' : 'BUY'
+          await paperEngine.placeOrder({
+            exchange: pos.exchange,
+            tradingsymbol: pos.tradingsymbol,
+            side: closeSide as any,
+            quantity: pos.quantity,
+            orderType: 'MARKET',
+            product: pos.productType,
+            validity: 'DAY',
+            ltp,
+            exitReason,
+          })
+          const entryPrice = Number(pos.averageEntryPrice)
+          const pnl = pos.side === 'BUY'
+            ? (ltp - entryPrice) * pos.quantity
+            : (entryPrice - ltp) * pos.quantity
+          exits.push({ tradingsymbol: pos.tradingsymbol, reason: exitReason, pnl })
+        } catch (e) {
+          // Skip failed exits
+        }
+      }
+    }
+
+    return { success: true, data: { exits, checked: monitored.length } }
+  }, {
+    body: t.Object({
+      prices: t.Record(t.String(), t.Number()),
     }),
   })
 

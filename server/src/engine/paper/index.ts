@@ -49,7 +49,7 @@ export class PaperTradingEngine {
   isRunning() { return this.running }
 
   /** Place a paper order — immediately simulates fill at LTP + slippage */
-  async placeOrder(request: OrderRequest & { strategyId?: number; ltp?: number }): Promise<{ orderId: number; tradeId?: number }> {
+  async placeOrder(request: OrderRequest & { strategyId?: number; ltp?: number; targetPrice?: number; stoplossPrice?: number; exitReason?: string }): Promise<{ orderId: number; tradeId?: number }> {
     const slippageMultiplier = request.side === 'BUY'
       ? 1 + this.config.slippageBps / 10000
       : 1 - this.config.slippageBps / 10000
@@ -71,6 +71,8 @@ export class PaperTradingEngine {
       filledQuantity: request.quantity,
       price: request.price?.toFixed(2) ?? null,
       averagePrice: fillPrice.toFixed(2),
+      targetPrice: request.targetPrice?.toFixed(2) ?? null,
+      stoplossPrice: request.stoplossPrice?.toFixed(2) ?? null,
       status: 'COMPLETE',
       placedAt: new Date(),
       filledAt: new Date(),
@@ -123,7 +125,7 @@ export class PaperTradingEngine {
         grossPnl: pnl.toFixed(2),
         fees: this.config.feesPerOrder.toFixed(2),
         status: 'closed',
-        exitReason: 'signal',
+        exitReason: (request.exitReason ?? 'signal') as any,
       }).returning()
 
       tradeId = trade.id
@@ -144,6 +146,8 @@ export class PaperTradingEngine {
         productType: request.product as any,
         currentPrice: fillPrice.toFixed(2),
         unrealizedPnl: '0',
+        targetPrice: request.targetPrice?.toFixed(2) ?? null,
+        stoplossPrice: request.stoplossPrice?.toFixed(2) ?? null,
       })
     }
 

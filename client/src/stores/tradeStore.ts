@@ -55,6 +55,8 @@ export interface PositionRow {
   productType: string
   currentPrice: string | null
   unrealizedPnl: string | null
+  targetPrice: string | null
+  stoplossPrice: string | null
 }
 
 export interface TradeSummary {
