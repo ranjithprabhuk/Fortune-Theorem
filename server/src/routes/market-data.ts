@@ -1,7 +1,7 @@
 import { Elysia } from 'elysia'
 import { db } from '../db/client'
 import { candles, instruments, settings } from '../db/schema'
-import { eq, and, gte, lte, like, or, sql } from 'drizzle-orm'
+import { eq, and, gte, lte, like, or, sql, asc, isNotNull, inArray } from 'drizzle-orm'
 import { startFetchJob, detectGaps, getDataCoverage } from '../engine/data/fetch-engine'
 import { fetchInstrumentMaster } from '../adapters/zerodha/instruments'
 import { getValidEnctoken } from '../adapters/zerodha/auth'
@@ -515,4 +515,62 @@ export const marketDataRoutes = new Elysia({ prefix: '/api/market-data' })
     }
 
     return { success: true, data: rows[0] }
+  })
+
+  // ─── Option Chain ───────────────────────────────────────────────
+
+  .get('/expiries', async ({ query }) => {
+    const { underlying } = query as { underlying?: string }
+    if (!underlying) {
+      return { success: false, error: { code: 'MISSING_PARAM', message: 'underlying is required' } }
+    }
+
+    const today = new Date().toISOString().split('T')[0]
+
+    const rows = await db.selectDistinct({ expiry: instruments.expiry })
+      .from(instruments)
+      .where(and(
+        eq(instruments.isActive, true),
+        eq(instruments.segment, 'options' as any),
+        eq(instruments.name, underlying),
+        isNotNull(instruments.expiry),
+        gte(instruments.expiry, today),
+      ))
+      .orderBy(asc(instruments.expiry))
+      .limit(3)
+
+    const expiries = rows.map(r => r.expiry).filter(Boolean) as string[]
+    return { success: true, data: expiries }
+  })
+
+  .get('/option-chain', async ({ query }) => {
+    const { underlying, expiry } = query as { underlying?: string; expiry?: string }
+    if (!underlying || !expiry) {
+      return { success: false, error: { code: 'MISSING_PARAM', message: 'underlying and expiry are required' } }
+    }
+
+    const rows = await db.select({
+      instrumentToken: instruments.instrumentToken,
+      tradingsymbol: instruments.tradingsymbol,
+      exchange: instruments.exchange,
+      instrumentType: instruments.instrumentType,
+      strike: instruments.strike,
+      expiry: instruments.expiry,
+      lotSize: instruments.lotSize,
+    })
+      .from(instruments)
+      .where(and(
+        eq(instruments.isActive, true),
+        eq(instruments.name, underlying),
+        eq(instruments.expiry, expiry),
+        inArray(instruments.instrumentType, ['CE', 'PE'] as any[]),
+      ))
+      .orderBy(asc(instruments.strike))
+
+    const data = rows.map(r => ({
+      ...r,
+      strike: r.strike ? parseFloat(r.strike) : 0,
+    }))
+
+    return { success: true, data, count: data.length }
   })

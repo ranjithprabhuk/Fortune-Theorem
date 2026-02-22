@@ -1,13 +1,13 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { formatINR, pnlColor, formatPct } from '@/lib/format'
 import { useTradeStore } from '@/stores/tradeStore'
 import { useTickStore } from '@/stores/tickStore'
 import { api } from '@/services/api'
-import EquityCurveChart from '@/components/charts/EquityCurveChart'
+import OptionChain from './OptionChain'
 
 interface PaperStatus {
   running: boolean
@@ -17,10 +17,6 @@ interface PaperStatus {
   totalPnl: number
 }
 
-interface EquityPoint {
-  timestamp: string
-  equity: number
-}
 
 export default function PaperTrading() {
   const [tab, setTab] = useState<'positions' | 'orders' | 'trades'>('positions')
@@ -28,7 +24,7 @@ export default function PaperTrading() {
   const { positions, orders, trades, portfolio, fetchPositions, fetchOrders, fetchTrades, fetchPortfolio, cancelOrder, closePosition } = useTradeStore()
   const { ticks, subscribe, unsubscribe } = useTickStore()
   const [paperStatus, setPaperStatus] = useState<PaperStatus | null>(null)
-  const [equityCurve, setEquityCurve] = useState<EquityPoint[]>([])
+
 
   useEffect(() => {
     fetchPositions({ mode: 'paper' })
@@ -37,9 +33,6 @@ export default function PaperTrading() {
     fetchPortfolio('paper')
     api.get<PaperStatus>('/paper/status').then(res => {
       if (res.data) setPaperStatus(res.data)
-    })
-    api.get<EquityPoint[]>('/portfolio/equity-curve?mode=paper').then(res => {
-      if (res.data && Array.isArray(res.data)) setEquityCurve(res.data)
     })
   }, [])
 
@@ -132,22 +125,7 @@ export default function PaperTrading() {
         )}
       </div>
 
-      <Card>
-        <CardHeader className="pb-2"><CardTitle className="text-base">Equity Curve</CardTitle></CardHeader>
-        <CardContent>
-          {equityCurve.length > 0 ? (
-            <EquityCurveChart
-              data={equityCurve}
-              height={200}
-              initialCapital={pf?.startingCapital ?? 0}
-            />
-          ) : (
-            <div className="h-[200px] flex items-center justify-center text-sm text-muted-foreground">
-              Equity curve will appear as trades are executed
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      <OptionChain />
 
       <Card>
         <CardHeader className="pb-2">
